@@ -35,7 +35,9 @@ class NoteExportService {
     String fileId, {
     void Function(String message)? onProgress,
   }) async {
-    final resources = await NoteApi.getResources(fileId);
+    // Export works from the remote resources directly; it must not trigger a\r
+    // local cache sync that would delay the export.\r
+    final resources = await NoteApi.getResources(fileId, syncLocal: false);
     if (resources.isEmpty) throw ApiException('该笔记没有可下载的资源');
     final archive = Archive();
     var done = 0;
@@ -63,7 +65,9 @@ class NoteExportService {
     String fileId, {
     void Function(String message)? onProgress,
   }) async {
-    final resources = await NoteApi.getResources(fileId);
+    // Export works from the remote resources directly; it must not trigger a\r
+    // local cache sync that would delay the export.\r
+    final resources = await NoteApi.getResources(fileId, syncLocal: false);
     final pages = groupNotePages(
       resources,
     ).where((page) => (page.screenshotUrl ?? '').isNotEmpty).toList();

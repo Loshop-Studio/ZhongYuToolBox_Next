@@ -617,7 +617,36 @@ class _BoardCanvasState extends State<_BoardCanvas> {
     final y = (viewport.height - board.height * scale) / 2;
     _transform.value = Matrix4.identity()
       ..translateByDouble(x, y, 0, 1)
-      ..scaleByDouble(scale, scale, 1, 1);
+      ..scaleByDouble(scale, scale, scale, 1);
+  }
+
+  void _centerSmallAxes(Size viewport, Size board) {
+    final matrix = _transform.value.clone();
+    final scale = matrix.getMaxScaleOnAxis();
+    if (!scale.isFinite || scale <= 0) return;
+    final scaledWidth = board.width * scale;
+    final scaledHeight = board.height * scale;
+    final translation = matrix.getTranslation();
+    var x = translation.x;
+    var y = translation.y;
+    var changed = false;
+    if (scaledWidth <= viewport.width) {
+      final centered = (viewport.width - scaledWidth) / 2;
+      if ((x - centered).abs() > 0.5) {
+        x = centered;
+        changed = true;
+      }
+    }
+    if (scaledHeight <= viewport.height) {
+      final centered = (viewport.height - scaledHeight) / 2;
+      if ((y - centered).abs() > 0.5) {
+        y = centered;
+        changed = true;
+      }
+    }
+    if (changed) {
+      _transform.value = matrix..setTranslationRaw(x, y, 0);
+    }
   }
 
   @override
@@ -633,15 +662,29 @@ class _BoardCanvasState extends State<_BoardCanvas> {
         final fitScale = math
             .min(viewport.width / board.width, viewport.height / board.height)
             .clamp(0.01, 1.0);
+        final marginX = math.max(
+          0.0,
+          (viewport.width / fitScale - board.width) / 2,
+        );
+        final marginY = math.max(
+          0.0,
+          (viewport.height / fitScale - board.height) / 2,
+        );
         return InteractiveViewer(
           transformationController: _transform,
           constrained: false,
           panEnabled: true,
           scaleEnabled: true,
           minScale: fitScale,
-          maxScale: fitScale * 8,
-          boundaryMargin: const EdgeInsets.all(160),
-          onInteractionEnd: (_) => setState(() {}),
+          maxScale: math.max(8.0, fitScale * 16),
+          boundaryMargin: EdgeInsets.symmetric(
+            horizontal: marginX + 2,
+            vertical: marginY + 2,
+          ),
+          onInteractionEnd: (_) {
+            _centerSmallAxes(viewport, board);
+            setState(() {});
+          },
           child: SizedBox(
             width: board.width,
             height: board.height,

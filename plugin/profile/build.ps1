@@ -48,7 +48,7 @@ try {
   Move-Item -LiteralPath $ZipFile -Destination $PluginFile
   [System.IO.File]::WriteAllText(
     $IndexFile,
-    "(com.zhongyu.toolbox.profile@1.0.8)[个人信息]查看和编辑当前账号个人资料。`n",
+    "(com.zhongyu.toolbox.profile@1.0.9)[个人信息]查看和编辑当前账号个人资料。`n",
     [System.Text.UTF8Encoding]::new($false)
   )
   Write-Host "Built: $PluginFile"

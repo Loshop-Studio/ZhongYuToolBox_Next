@@ -20,7 +20,9 @@ dependencies:
 flutter:
   assets:
     - assets/fonts/OFL.txt
+    - assets/fonts/RobotoFlex-NOTICE.txt
     - assets/fonts/Roboto-LICENSE.txt
+    - assets/fonts/HarmonyOS-Sans/HarmonyOS_Sans_SC/LICENSE.txt
   fonts:
     - family: Board Sans
       fonts:
@@ -28,6 +30,15 @@ flutter:
     - family: Board Android
       fonts:
         - asset: assets/fonts/BoardRoboto.ttf
+    - family: Board Cloud Note
+      fonts:
+        - asset: assets/fonts/BoardCloudNote.ttf
     - family: Board Document
       fonts:
         - asset: assets/fonts/BoardDocument.otf
+    # Device typeface the 中育云笔记 client used to draw note text. The whole
+    # vendor set is kept next to it, but only the regular SC weight is bundled
+    # because note text never requests another weight.
+    - family: HarmonyOS Sans SC
+      fonts:
+        - asset: assets/fonts/HarmonyOS-Sans/HarmonyOS_Sans_SC/HarmonyOS_Sans_SC_Regular.ttf

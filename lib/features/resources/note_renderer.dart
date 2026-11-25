@@ -24,7 +24,8 @@ class NotePageData {
   /// 是否存在 snapshot.bin / data.mdb 等矢量画板数据
   final bool hasBoardData;
 
-  bool get isEmpty => screenshotUrl == null && originals.isEmpty;
+  bool get isEmpty =>
+      screenshotUrl == null && originals.isEmpty && !hasBoardData;
 }
 
 /// 笔记页渲染器抽象。
@@ -87,6 +88,10 @@ List<NotePageData> groupNotePages(List<NoteResource> resources) {
   final screenshots = <int, String>{};
   final originals = <int, List<String>>{};
   final boardPages = <int>{};
+  final pageNumbers = <int>{
+    for (final item in resources)
+      if (item.pageIndex >= 0) item.pageIndex + 1,
+  };
 
   for (final item in resources) {
     final page = item.pageIndex + 1;
@@ -103,9 +108,13 @@ List<NotePageData> groupNotePages(List<NoteResource> resources) {
     }
   }
 
-  final pageNumbers = <int>{...screenshots.keys, ...originals.keys}.toList()
-    ..sort();
-  return pageNumbers
+  final orderedPageNumbers = <int>{
+    ...pageNumbers,
+    ...screenshots.keys,
+    ...originals.keys,
+    ...boardPages,
+  }.toList()..sort();
+  return orderedPageNumbers
       .map(
         (page) => NotePageData(
           pageNumber: page,

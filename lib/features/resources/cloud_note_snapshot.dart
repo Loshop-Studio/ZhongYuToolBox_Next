@@ -13,17 +13,17 @@ class CloudNoteSnapshot {
   final CloudNoteGraph? graphSnapshot;
 
   factory CloudNoteSnapshot.parse(Uint8List bytes) {
-    final reader = _ProtoReader(bytes);
+    final reader = CloudNoteProtoReader(bytes);
     CloudNoteMatrix? cameraMatrix;
     CloudNoteGraph? graphSnapshot;
     while (!reader.done) {
       final field = reader.readTag();
       switch (field.number) {
         case 1:
-          _expectWire(field, 2);
+          expectCloudNoteWire(field, 2);
           cameraMatrix = CloudNoteMatrix.parse(reader.readBytes());
         case 2:
-          _expectWire(field, 2);
+          expectCloudNoteWire(field, 2);
           graphSnapshot = CloudNoteGraph.parse(reader.readBytes());
         default:
           reader.skip(field.wireType);
@@ -77,7 +77,7 @@ class CloudNoteGraph {
   int get backgroundColorArgb => backgroundColor & 0xffffffff;
 
   factory CloudNoteGraph.parse(Uint8List bytes) {
-    final reader = _ProtoReader(bytes);
+    final reader = CloudNoteProtoReader(bytes);
     var idBytes = Uint8List(0);
     var graphEnum = 0;
     CloudNoteRect? outRect;
@@ -94,40 +94,40 @@ class CloudNoteGraph {
       final field = reader.readTag();
       switch (field.number) {
         case 1:
-          _expectWire(field, 2);
+          expectCloudNoteWire(field, 2);
           idBytes = reader.readBytes();
         case 2:
-          _expectWire(field, 0);
+          expectCloudNoteWire(field, 0);
           graphEnum = reader.readInt32();
         case 3:
-          _expectWire(field, 2);
+          expectCloudNoteWire(field, 2);
           outRect = CloudNoteRect.parse(reader.readBytes());
         case 4:
-          _expectWire(field, 2);
+          expectCloudNoteWire(field, 2);
           matrix = CloudNoteMatrix.parse(reader.readBytes());
         case 5:
-          _expectWire(field, 2);
+          expectCloudNoteWire(field, 2);
           childGraph.add(CloudNoteGraph.parse(reader.readBytes()));
         case 6:
-          _expectWire(field, 2);
+          expectCloudNoteWire(field, 2);
           sourceFileNameBytes = reader.readBytes();
         case 7:
-          _expectWire(field, 0);
+          expectCloudNoteWire(field, 0);
           sourceId = reader.readInt32();
         case 8:
-          _expectWire(field, 0);
+          expectCloudNoteWire(field, 0);
           backgroundColor = reader.readInt32();
         case 9:
-          _expectWire(field, 2);
+          expectCloudNoteWire(field, 2);
           paint = CloudNotePaint.parse(reader.readBytes());
         case 10:
-          _expectWire(field, 2);
+          expectCloudNoteWire(field, 2);
           contentBytes = reader.readBytes();
         case 11:
-          _expectWire(field, 2);
+          expectCloudNoteWire(field, 2);
           pointList.add(CloudNotePoint.parse(reader.readBytes()));
         case 12:
-          _expectWire(field, 2);
+          expectCloudNoteWire(field, 2);
           filePathBytes = reader.readBytes();
         default:
           reader.skip(field.wireType);
@@ -166,7 +166,7 @@ class CloudNoteRect {
   final double bottom;
 
   factory CloudNoteRect.parse(Uint8List bytes) {
-    final reader = _ProtoReader(bytes);
+    final reader = CloudNoteProtoReader(bytes);
     var left = 0.0;
     var top = 0.0;
     var right = 0.0;
@@ -175,16 +175,16 @@ class CloudNoteRect {
       final field = reader.readTag();
       switch (field.number) {
         case 1:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           left = reader.readFloat();
         case 2:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           top = reader.readFloat();
         case 3:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           right = reader.readFloat();
         case 4:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           bottom = reader.readFloat();
         default:
           reader.skip(field.wireType);
@@ -201,17 +201,17 @@ class CloudNotePoint {
   final double y;
 
   factory CloudNotePoint.parse(Uint8List bytes) {
-    final reader = _ProtoReader(bytes);
+    final reader = CloudNoteProtoReader(bytes);
     var x = 0.0;
     var y = 0.0;
     while (!reader.done) {
       final field = reader.readTag();
       switch (field.number) {
         case 1:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           x = reader.readFloat();
         case 2:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           y = reader.readFloat();
         default:
           reader.skip(field.wireType);
@@ -268,7 +268,7 @@ class CloudNoteMatrix {
   ];
 
   factory CloudNoteMatrix.parse(Uint8List bytes) {
-    final reader = _ProtoReader(bytes);
+    final reader = CloudNoteProtoReader(bytes);
     var eventTime = 0;
     var scaleX = 0.0;
     var skewX = 0.0;
@@ -283,34 +283,34 @@ class CloudNoteMatrix {
       final field = reader.readTag();
       switch (field.number) {
         case 1:
-          _expectWire(field, 0);
+          expectCloudNoteWire(field, 0);
           eventTime = reader.readInt64();
         case 2:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           scaleX = reader.readFloat();
         case 3:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           skewX = reader.readFloat();
         case 4:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           transX = reader.readFloat();
         case 5:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           skewY = reader.readFloat();
         case 6:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           scaleY = reader.readFloat();
         case 7:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           transY = reader.readFloat();
         case 8:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           perSp0 = reader.readFloat();
         case 9:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           perSp1 = reader.readFloat();
         case 10:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           perSp2 = reader.readFloat();
         default:
           reader.skip(field.wireType);
@@ -351,7 +351,7 @@ class CloudNotePaint {
   int get colorArgb => color & 0xffffffff;
 
   factory CloudNotePaint.parse(Uint8List bytes) {
-    final reader = _ProtoReader(bytes);
+    final reader = CloudNoteProtoReader(bytes);
     var width = 0.0;
     var color = 0;
     var spacing = 0.0;
@@ -362,22 +362,22 @@ class CloudNotePaint {
       final field = reader.readTag();
       switch (field.number) {
         case 1:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           width = reader.readFloat();
         case 2:
-          _expectWire(field, 0);
+          expectCloudNoteWire(field, 0);
           color = reader.readInt32();
         case 3:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           spacing = reader.readFloat();
         case 4:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           itemLength = reader.readFloat();
         case 5:
-          _expectWire(field, 0);
+          expectCloudNoteWire(field, 0);
           style = reader.readInt32();
         case 6:
-          _expectWire(field, 5);
+          expectCloudNoteWire(field, 5);
           textSize = reader.readFloat();
         default:
           reader.skip(field.wireType);
@@ -403,7 +403,7 @@ String? _decodeUtf8(Uint8List bytes) {
   }
 }
 
-void _expectWire(_ProtoTag tag, int expected) {
+void expectCloudNoteWire(CloudNoteProtoTag tag, int expected) {
   if (tag.wireType != expected) {
     throw FormatException(
       'Unexpected protobuf wire type ${tag.wireType} for field ${tag.number}',
@@ -411,25 +411,30 @@ void _expectWire(_ProtoTag tag, int expected) {
   }
 }
 
-class _ProtoTag {
-  const _ProtoTag(this.number, this.wireType);
+class CloudNoteProtoTag {
+  const CloudNoteProtoTag(this.number, this.wireType);
 
   final int number;
   final int wireType;
 }
 
-class _ProtoReader {
-  _ProtoReader(Uint8List bytes) : _bytes = bytes;
+/// Minimal protobuf wire reader for the native note messages.
+///
+/// The note payloads are small, self-describing protobuf messages that are
+/// also embedded in ObjectBox blobs, so decoding them directly avoids a
+/// generated-code dependency for every board proto.
+class CloudNoteProtoReader {
+  CloudNoteProtoReader(Uint8List bytes) : _bytes = bytes;
 
   final Uint8List _bytes;
   var _offset = 0;
 
   bool get done => _offset >= _bytes.length;
 
-  _ProtoTag readTag() {
+  CloudNoteProtoTag readTag() {
     final raw = _readVarint();
     if (raw == 0) throw const FormatException('Invalid protobuf tag 0');
-    return _ProtoTag(raw >>> 3, raw & 7);
+    return CloudNoteProtoTag(raw >>> 3, raw & 7);
   }
 
   Uint8List readBytes() {
