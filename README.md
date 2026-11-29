@@ -99,7 +99,7 @@ iOS 需在 macOS 上 `flutter build ios`。
   - 请求头与官方学生端一致：`AppName: com.zykj.student.dialogue`、`AppVersion: 10104`
 - 问答回复：详情右下 FAB「+」→「回复」；画完板后上传 ZIP/预览图 → `Quora/AddMessage`（`content`、`sessionId`、`snapshot`）→ 刷新并定位到最新消息
 - 主页：账号卡片、未完成测评统计、功能入口（选课 / 网阅联考 / 问卷调查 / 应用下载 / 开发工具 / 关于与支持 / 设置）
-- MCP 服务：主页「MCP 服务」卡片 + 管理页。内置本地 Streamable HTTP MCP 服务（JSON-RPC 2.0，令牌鉴权，仅监听 127.0.0.1），把账号、云笔记、图库、测评、错题本、专栏、优客畅学、随身答、消息、应用下载、插件等能力封装为 `tb_*` 工具；App 内所有业务 WebView 都会注册，MCP 可实时读取页面 `innerText` 与 `document.documentElement.outerHTML`，也支持执行 JS、跳转、刷新、前进/后退，并以 `webview://<id>/text|html` resources 暴露。详见 [docs/mcp.md](docs/mcp.md)
+- MCP 服务：主页「MCP 服务」卡片 + 管理页。内置本地 Streamable HTTP MCP 服务（JSON-RPC 2.0，令牌鉴权，仅监听 127.0.0.1），把账号、云笔记、图库、测评、错题本、专栏、优客畅学、随身答、消息、应用下载、插件等能力封装为 `tb_*` 工具；App 内所有业务 WebView 都会注册，MCP 可实时读取页面 `innerText` 与 `document.documentElement.outerHTML`，也支持执行 JS、跳转、刷新、前进/后退，并以 `webview://<id>/text|html` resources 暴露。Android 端开启 MCP 时自动启动前台服务 + 常驻通知，并支持授权后显示可拖动的 MCP 状态悬浮窗，避免切后台被系统回收。详见 [docs/mcp.md](docs/mcp.md)
 - 网阅联考：主页「网阅联考」→ `GET /api/dn/GetDnUrl?clientType=2`（`AppName: com.zykj.insight`、`AppVersion: 1`）换取东泥免登录地址 → 内置 WebView 打开官方移动端，支持刷新、页面后退、浏览器打开；入口地址带有效期，加载失败重试时重新取地址
 - 问卷调查：主页「问卷调查」→ 内置 WebView 打开学校网页端 `{webServer}/index.html?time=…&apiHost=…&apiToken=…&schoolCode=…#index/questionnaireQuery`（与旧版满意度 App 同一页面；`webServer` 缺失时按 `apiHost` 推导 `school` 域名，dev/test 走演示环境）。网页接口 401 时调 `window.JsToJava.refreshToken()`，原生侧按「refreshToken → 本地凭据重登」恢复登录态后带新 token 重载当前路由；支持刷新、页面后退，加载失败重试重新生成地址
 - 启动/加载画面：使用旧版优客畅学 `splash.9.png`（Android 原生启动图用九宫格；iOS 启动图、Windows 窗口底色和 Flutter 首屏使用同源无标记图）

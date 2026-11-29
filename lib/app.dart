@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -110,7 +112,14 @@ class _ZhongYuAppState extends State<ZhongYuApp> {
     if (session.currentAccount != null && !session.isLoggedIn) {
       await session.autoLogin();
     }
-    if (mounted) setState(() => _ready = true);
+    if (mounted) {
+      setState(() => _ready = true);
+      // 首帧后再补一次安卓前台保活：App 冷启动时引擎可能还未进入前台，
+      // Android 12+ 会拒绝此时启动前台服务。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(McpService.instance.ensureAndroidForeground());
+      });
+    }
   }
 
   @override

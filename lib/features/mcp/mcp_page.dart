@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/mcp/mcp_android_foreground.dart';
 import '../../core/mcp/mcp_runtime.dart';
 import '../../core/mcp/mcp_service.dart';
 import '../../core/mcp/mcp_settings.dart';
@@ -20,28 +22,84 @@ class McpPage extends StatefulWidget {
   State<McpPage> createState() => _McpPageState();
 }
 
-class _McpPageState extends State<McpPage> {
+class _McpPageState extends State<McpPage> with WidgetsBindingObserver {
   final McpService _service = McpService.instance;
   final McpSettings _settings = McpSettings.instance;
   final TextEditingController _search = TextEditingController();
 
   bool _busy = false;
   bool _showToken = false;
+  bool _androidForegroundRunning = false;
+  bool _overlayPermission = false;
+  bool _androidBusy = false;
   String _keyword = '';
   String _category = '';
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (!_service.initialized) {
-      unawaited(_service.init());
+      unawaited(
+        _service.init().then((_) => _refreshAndroidState()),
+      );
+    } else {
+      unawaited(_refreshAndroidState());
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _search.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshAndroidState(applyOverlay: true));
+    }
+  }
+
+  Future<void> _refreshAndroidState({bool applyOverlay = false}) async {
+    if (!Platform.isAndroid) return;
+    final running = await McpAndroidForeground.isRunning();
+    final permission = await McpAndroidForeground.hasOverlayPermission();
+    if (applyOverlay && running && permission && _settings.androidOverlay) {
+      await McpAndroidForeground.setOverlayEnabled(true);
+    }
+    if (applyOverlay && running && !permission) {
+      // 权限被撤销时收掉残留悬浮窗；重新授权后上面的分支会恢复。
+      await McpAndroidForeground.setOverlayEnabled(false);
+    }
+    if (!mounted) return;
+    setState(() {
+      _androidForegroundRunning = running;
+      _overlayPermission = permission;
+    });
+  }
+
+  Future<void> _toggleAndroidOverlay(bool value) async {
+    if (_androidBusy) return;
+    setState(() => _androidBusy = true);
+    try {
+      if (value && !_overlayPermission) {
+        // 先记住开关，用户从系统设置返回时 didChangeAppLifecycleState 会自动应用。
+        await _service.setAndroidOverlay(true);
+        final opened = await McpAndroidForeground.requestOverlayPermission();
+        if (mounted) {
+          showToast(context, opened ? '请允许「显示在其他应用上层」，返回后自动生效' : '无法打开悬浮窗授权页');
+        }
+      } else {
+        await _service.setAndroidOverlay(value);
+      }
+    } catch (error) {
+      if (mounted) showToast(context, '悬浮窗设置失败：${errorText(error)}');
+    } finally {
+      await _refreshAndroidState(applyOverlay: true);
+      if (mounted) setState(() => _androidBusy = false);
+    }
   }
 
   Future<void> _toggle(bool value) async {
@@ -54,6 +112,7 @@ class _McpPageState extends State<McpPage> {
         showToast(context, 'MCP 服务操作失败：${errorText(error)}');
       }
     } finally {
+      await _refreshAndroidState(applyOverlay: true);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -67,6 +126,7 @@ class _McpPageState extends State<McpPage> {
     } catch (error) {
       if (mounted) showToast(context, '重启失败：${errorText(error)}');
     } finally {
+      await _refreshAndroidState(applyOverlay: true);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -167,6 +227,10 @@ class _McpPageState extends State<McpPage> {
                   _statusCard(tools.length, webviews.length),
                   const SizedBox(height: 12),
                   _securityNote(),
+                  if (Platform.isAndroid) ...[
+                    const SizedBox(height: 12),
+                    _androidKeepAliveCard(),
+                  ],
                   const SizedBox(height: 20),
                   _sectionTitle('客户端接入'),
                   const SizedBox(height: 8),
@@ -401,6 +465,126 @@ class _McpPageState extends State<McpPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _retryAndroidForeground() async {
+    if (_androidBusy || !_service.running) return;
+    setState(() => _androidBusy = true);
+    try {
+      final ok = await McpAndroidForeground.start(
+        port: _service.port,
+        overlay: _settings.androidOverlay,
+      );
+      if (mounted) {
+        showToast(context, ok ? '前台服务已启动' : '启动失败，请检查通知/后台权限');
+      }
+    } finally {
+      await _refreshAndroidState(applyOverlay: true);
+      if (mounted) setState(() => _androidBusy = false);
+    }
+  }
+
+  Widget _androidKeepAliveCard() {
+    final scheme = Theme.of(context).colorScheme;
+    final overlaySwitchOn = _settings.androidOverlay && _overlayPermission;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.phone_android, color: scheme.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '安卓后台常驻',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _androidForegroundRunning
+                        ? scheme.primaryContainer
+                        : scheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    _androidForegroundRunning ? '前台服务运行中' : '未运行',
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: _androidForegroundRunning
+                          ? scheme.onPrimaryContainer
+                          : scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '刷新状态',
+                  onPressed: _androidBusy
+                      ? null
+                      : () => _refreshAndroidState(applyOverlay: true),
+                  icon: const Icon(Icons.refresh, size: 18),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '开启 MCP 时会启动前台服务与常驻通知，切到后台后 MCP 仍可被 AI 客户端访问；'
+              '关闭 MCP 后服务自动停止。',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 4),
+            if (_service.running && !_androidForegroundRunning)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _androidBusy ? null : _retryAndroidForeground,
+                  icon: const Icon(Icons.restart_alt, size: 16),
+                  label: const Text('重试前台服务'),
+                ),
+              ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              secondary: const Icon(Icons.picture_in_picture_alt_outlined),
+              title: const Text('悬浮窗'),
+              subtitle: Text(
+                _overlayPermission
+                    ? '显示一个可拖动的 MCP 状态小窗，点击回到 App'
+                    : '需要「显示在其他应用上层」权限；未授权时只保留前台服务',
+              ),
+              value: overlaySwitchOn,
+              onChanged: _androidBusy ? null : _toggleAndroidOverlay,
+            ),
+            if (!_overlayPermission)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: _androidBusy
+                      ? null
+                      : () => _toggleAndroidOverlay(true),
+                  icon: const Icon(Icons.open_in_new, size: 16),
+                  label: const Text('授予悬浮窗权限'),
+                ),
+              ),
+            const SizedBox(height: 4),
+            Text(
+              '部分手机（小米/华为/OPPO 等）还需要在系统设置里允许「自启动」'
+              '或「后台运行」，否则仍可能被厂商省电策略清理。',
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -7,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config/app_config.dart';
 import '../../data/api/track_api.dart';
+import '../../features/about/changelog.dart';
 import '../../features/about/force_update_page.dart';
 import '../../shared/widgets/common.dart';
 
@@ -50,18 +49,11 @@ class _AboutPageState extends State<AboutPage> {
   Future<void> _loadChangelog() async {
     try {
       final json = await rootBundle.loadString('assets/changelog.json');
-      final data = jsonDecode(json) as Map<String, dynamic>;
-      final list = (data['changelog'] as List? ?? <dynamic>[])
-          .take(1)
-          .map((e) {
-            final m = e as Map<String, dynamic>;
-            final version = (m['version'] ?? '').toString();
-            final text = (m['text'] ?? '').toString();
-            return version.isEmpty ? text : '$version $text';
-          })
-          .where((e) => e.isNotEmpty)
-          .toList();
-      if (mounted) setState(() => _changelog = list);
+      // 发布流程把新版本追加到数组末尾，所以按版本号取最高的一条，
+      // 不能直接取数组第一个（那可能是最早的版本）。
+      final latest = latestChangelogEntry(json);
+      if (latest == null) return;
+      if (mounted) setState(() => _changelog = <String>[latest.display]);
     } catch (_) {
       /* 配置文件缺失不影响其余功能 */
     }
@@ -178,8 +170,8 @@ class _AboutPageState extends State<AboutPage> {
               const Divider(),
               const ListTile(
                 leading: Icon(Icons.info_outline),
-                title: const Text('说明'),
-                subtitle: const Text(
+                title: Text('说明'),
+                subtitle: Text(
                   '本工具用于快捷查看中育账号资源，与中育智慧（无锡）数字技术有限公司及其关联公司无关。',
                 ),
               ),
