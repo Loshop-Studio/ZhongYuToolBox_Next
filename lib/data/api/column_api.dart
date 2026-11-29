@@ -35,8 +35,9 @@ class ColumnApi {
 
   /// 学科 + 专栏树
   static Future<List<TopicSpecial>> getTopicSpecial() async {
-    final data = await ApiClient.instance
-        .request('/api/services/app/appWebSite/GetTopicSpecialAsync');
+    final data = await ApiClient.instance.request(
+      '/api/services/app/appWebSite/GetTopicSpecialAsync',
+    );
     final result = _unwrap(data);
     if (result is! List) return <TopicSpecial>[];
     return result
@@ -72,9 +73,11 @@ class ColumnApi {
     return (
       items: items is List
           ? items
-              .whereType<Map>()
-              .map((e) => ColumnPageItem.fromJson(Map<String, dynamic>.from(e)))
-              .toList()
+                .whereType<Map>()
+                .map(
+                  (e) => ColumnPageItem.fromJson(Map<String, dynamic>.from(e)),
+                )
+                .toList()
           : <ColumnPageItem>[],
       total: (result['totalCount'] as num?)?.toInt() ?? 0,
     );
@@ -85,9 +88,62 @@ class ColumnApi {
       '/api/services/app/appWebSite/GetPageAsync',
       query: {'id': id},
     );
+    _ensureSuccess(data);
     final result = _unwrap(data);
-    final map = result is Map ? Map<String, dynamic>.from(result) : <String, dynamic>{};
+    final map = result is Map
+        ? Map<String, dynamic>.from(result)
+        : <String, dynamic>{};
     return ColumnPageDetail.fromJson(map);
+  }
+
+  /// 点赞文章
+  static Future<void> addStar(int pageId) async {
+    final data = await ApiClient.instance.request(
+      '/api/services/app/appWebSite/AddStarAsync',
+      method: 'POST',
+      query: {'pageId': pageId},
+      headers: _webClientHeaders,
+    );
+    _ensureSuccess(data);
+  }
+
+  /// 取消点赞
+  static Future<void> removeStar(int pageId) async {
+    final data = await ApiClient.instance.request(
+      '/api/services/app/appWebSite/RemoveStarAsync',
+      method: 'POST',
+      query: {'pageId': pageId},
+      headers: _webClientHeaders,
+    );
+    _ensureSuccess(data);
+  }
+
+  /// 收藏文章到指定收藏夹（`catalogId` 为 0 表示默认收藏夹）
+  static Future<void> collectSpecialPage({
+    required int catalogId,
+    required int specialPageId,
+  }) async {
+    final data = await ApiClient.instance.request(
+      '/api/services/app/AppWebSite/CollectSpecialPageAsync',
+      method: 'POST',
+      headers: _webClientHeaders,
+      data: jsonEncode({
+        'catalogId': catalogId,
+        'specialPageId': specialPageId,
+      }),
+    );
+    _ensureSuccess(data);
+  }
+
+  /// 取消收藏（`collectionId` 是收藏记录 id，见文章详情的 `collectUsers`）
+  static Future<void> unCollectSpecialPage(int collectionId) async {
+    final data = await ApiClient.instance.request(
+      '/api/services/app/AppWebSite/UnCollectSpecialPageAsync',
+      method: 'POST',
+      query: {'collectionId': collectionId},
+      headers: _webClientHeaders,
+    );
+    _ensureSuccess(data);
   }
 
   static Future<void> hitPage(int pageId) async {
@@ -163,14 +219,45 @@ class ColumnApi {
 
   /// 我的收藏夹
   static Future<List<ColumnCatalog>> getSpecialCatalog() async {
-    final data = await ApiClient.instance
-        .request('/api/services/app/AppWebSite/GetSpecialCatalogAsync');
+    final data = await ApiClient.instance.request(
+      '/api/services/app/AppWebSite/GetSpecialCatalogAsync',
+    );
     final result = _unwrap(data);
     if (result is! List) return <ColumnCatalog>[];
     return result
         .whereType<Map>()
         .map((e) => ColumnCatalog.fromJson(Map<String, dynamic>.from(e)))
         .toList();
+  }
+
+  /// 新建 / 重命名收藏夹。[id] 为 0 时新建（请求体里不传 id）。
+  static Future<ColumnCatalog> createOrEditCatalog({
+    required String name,
+    int id = 0,
+  }) async {
+    final data = await ApiClient.instance.request(
+      '/api/services/app/AppWebSite/CreateOrEditCatalogAsync',
+      method: 'POST',
+      headers: _webClientHeaders,
+      data: jsonEncode({'name': name.trim(), if (id > 0) 'id': id}),
+    );
+    _ensureSuccess(data);
+    final result = _unwrap(data);
+    final map = result is Map
+        ? Map<String, dynamic>.from(result)
+        : <String, dynamic>{};
+    return ColumnCatalog.fromJson(map);
+  }
+
+  /// 删除收藏夹
+  static Future<void> removeCatalog(int id) async {
+    final data = await ApiClient.instance.request(
+      '/api/services/app/AppWebSite/RemoveCatalogAsync',
+      method: 'POST',
+      query: {'id': id},
+      headers: _webClientHeaders,
+    );
+    _ensureSuccess(data);
   }
 
   /// 收藏夹里的文章
@@ -193,9 +280,11 @@ class ColumnApi {
     return (
       items: items is List
           ? items
-              .whereType<Map>()
-              .map((e) => CatalogPageItem.fromJson(Map<String, dynamic>.from(e)))
-              .toList()
+                .whereType<Map>()
+                .map(
+                  (e) => CatalogPageItem.fromJson(Map<String, dynamic>.from(e)),
+                )
+                .toList()
           : <CatalogPageItem>[],
       total: (result['totalCount'] as num?)?.toInt() ?? 0,
     );
@@ -222,9 +311,9 @@ class ColumnApi {
     return (
       items: items is List
           ? items
-              .whereType<Map>()
-              .map((e) => AppMessage.fromJson(Map<String, dynamic>.from(e)))
-              .toList()
+                .whereType<Map>()
+                .map((e) => AppMessage.fromJson(Map<String, dynamic>.from(e)))
+                .toList()
           : <AppMessage>[],
       total: (result['totalCount'] as num?)?.toInt() ?? 0,
     );
@@ -246,7 +335,9 @@ class ColumnApi {
       query: {'id': id},
     );
     final result = _unwrap(data);
-    final map = result is Map ? Map<String, dynamic>.from(result) : <String, dynamic>{};
+    final map = result is Map
+        ? Map<String, dynamic>.from(result)
+        : <String, dynamic>{};
     return NoticeDetail.fromJson(map);
   }
 }

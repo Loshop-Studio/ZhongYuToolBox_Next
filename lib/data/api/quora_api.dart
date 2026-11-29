@@ -3,11 +3,19 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../../core/network/api_client.dart';
+import '../../core/network/api_exception.dart';
 import '../models/quora.dart';
 
 /// 随身答接口（复刻 src/api/quora.ts）
 class QuoraApi {
   QuoraApi._();
+
+  /// 官方学生端在拦截器里统一带上的请求头（见 APK 的 HeadInterceptor）。
+  static const Map<String, String> _studentClientHeaders = {
+    'AppName': 'com.zykj.student.dialogue',
+    'AppVersion': '10104',
+    'Content-Type': 'application/json; charset=UTF-8',
+  };
 
   static Future<List<QuoraCatalog>> getCatalogs() async {
     final data = await ApiClient.instance.request(
@@ -19,6 +27,77 @@ class QuoraApi {
     return result
         .whereType<Map>()
         .map((e) => QuoraCatalog.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  /// 新建自定义分类，返回后端生成的分类 id。
+  static Future<int> addCatalog(String name) async {
+    final data = await ApiClient.instance.request(
+      '/api/services/app/Quora/AddCatalog',
+      method: 'POST',
+      headers: _studentClientHeaders,
+      data: jsonEncode({'name': name}),
+    );
+    _logResponse('AddCatalog', data);
+    final result = data is Map ? data['result'] : null;
+    final id = result is num ? result.toInt() : int.tryParse('$result');
+    if (id == null || id <= 0) {
+      throw ApiException('新建分类失败，请稍后重试');
+    }
+    return id;
+  }
+
+  /// 修改自定义分类名称（`UpdateCatalog`，系统分类不可调用）。
+  static Future<void> updateCatalog({
+    required int id,
+    required String name,
+  }) async {
+    final data = await ApiClient.instance.request(
+      '/api/services/app/Quora/UpdateCatalog',
+      method: 'POST',
+      headers: _studentClientHeaders,
+      data: jsonEncode({'id': id, 'name': name}),
+    );
+    _logResponse('UpdateCatalog', data);
+  }
+
+  /// 删除自定义分类（系统分类不可调用）。
+  static Future<void> deleteCatalog(int id) async {
+    final data = await ApiClient.instance.request(
+      '/api/services/app/Quora/DeleteCatalog',
+      query: {'id': id},
+    );
+    _logResponse('DeleteCatalog', data);
+  }
+
+  /// 保存自定义分类排序；只提交自定义分类，`sort` 从 1 开始连续。
+  static Future<void> alterCatalogSort(Iterable<QuoraCatalog> catalogs) async {
+    final items = catalogs.where((catalog) => !catalog.isSystem).toList();
+    if (items.isEmpty) return;
+    final data = await ApiClient.instance.request(
+      '/api/services/app/Quora/AlterQuoraCatalogSortAsync',
+      method: 'POST',
+      headers: _studentClientHeaders,
+      data: jsonEncode([
+        for (final catalog in items)
+          {'id': catalog.numericId, 'sort': catalog.sort},
+      ]),
+    );
+    _logResponse('AlterQuoraCatalogSortAsync', data);
+  }
+
+  /// 当前学生可见的学科列表；不要在客户端写死科目 id。
+  static Future<List<QuoraTopic>> getStudentTopics() async {
+    final data = await ApiClient.instance.request(
+      '/api/services/app/Quora/GetQuoraStudentTopicsAsync',
+    );
+    _logResponse('GetQuoraStudentTopicsAsync', data);
+    final result = data is Map ? data['result'] : null;
+    if (result is! List) return <QuoraTopic>[];
+    return result
+        .whereType<Map>()
+        .map((e) => QuoraTopic.fromJson(Map<String, dynamic>.from(e)))
+        .where((topic) => topic.id != 0 && topic.name.isNotEmpty)
         .toList();
   }
 
@@ -51,6 +130,79 @@ class QuoraApi {
       }),
     );
     _logResponse('GetSessions', data);
+    return _sessionsFrom(data);
+  }
+
+  /// 图片搜索问题。
+  static Future<List<QuoraSession>> searchQuora(String imgUrl) async {
+    final data = await ApiClient.instance.request(
+      '/api/services/app/Quora/SearchQuora',
+      method: 'POST',
+      data: jsonEncode({'imgUrl': imgUrl}),
+    );
+    _logResponse('SearchQuora', data);
+    return _sessionsFrom(data);
+  }
+
+  /// 收藏问题列表（懒加载）。
+  static Future<List<QuoraSession>> getCollectSessions({
+    String keyword = '',
+    int topicId = 0,
+    int skip = 0,
+    int take = 20,
+    String collectStart = '',
+    String collectEnd = '',
+  }) async {
+    final data = await ApiClient.instance.request(
+      '/api/services/app/Quora/GetCollectSessions',
+      method: 'POST',
+      data: jsonEncode({
+        'collectTime': {'end': collectEnd, 'start': collectStart},
+        'keyword': keyword,
+        'skip': skip,
+        'take': take,
+        'topicId': topicId,
+      }),
+    );
+    _logResponse('GetCollectSessions', data);
+    return _sessionsFrom(data);
+  }
+
+  static Future<void> setCollect({
+    required String sessionId,
+    required bool isCollect,
+  }) async {
+    final data = await ApiClient.instance.request(
+      '/api/services/app/Quora/SetQuoraCollectAsync',
+      method: 'POST',
+      data: jsonEncode({'isCollect': isCollect, 'sessionId': sessionId}),
+    );
+    _logResponse('SetQuoraCollectAsync', data);
+  }
+
+  /// 批量把问题移动到指定分类。
+  ///
+  /// 接口的 `sessionIds` 是数字数组（本地模型存字符串），无法转成数字的 id
+  /// 会被忽略；`catalogId` 为分类 id，0 = 讨论中、-1 = 已归档。
+  static Future<void> multiChangeCatalog({
+    required int catalogId,
+    required Iterable<String> sessionIds,
+  }) async {
+    final ids = sessionIds
+        .map(int.tryParse)
+        .whereType<int>()
+        .toList(growable: false);
+    if (ids.isEmpty) return;
+    final data = await ApiClient.instance.request(
+      '/api/services/app/Quora/MultiChangeCatalog',
+      method: 'POST',
+      headers: _studentClientHeaders,
+      data: jsonEncode({'catalogId': catalogId, 'sessionIds': ids}),
+    );
+    _logResponse('MultiChangeCatalog', data);
+  }
+
+  static List<QuoraSession> _sessionsFrom(Object? data) {
     final result = data is Map ? data['result'] : null;
     if (result is! List) return <QuoraSession>[];
     return result
@@ -86,6 +238,33 @@ class QuoraApi {
     _logResponse('ResetReadState', data);
   }
 
+  /// 单个会话详情（用于判断是否本人发起、是否已「懂了」）。
+  static Future<QuoraSessionInfo?> getSessionById(String sessionId) async {
+    final data = await ApiClient.instance.request(
+      '/api/services/app/Quora/GetSessionById',
+      query: {'id': sessionId},
+      headers: _studentClientHeaders,
+    );
+    _logResponse('GetSessionById', data);
+    final result = data is Map ? data['result'] : null;
+    if (result is! Map) return null;
+    return QuoraSessionInfo.fromJson(Map<String, dynamic>.from(result));
+  }
+
+  /// state: 1 = 普通，2 = 懂了。
+  static Future<void> setSessionState({
+    required String sessionId,
+    required int state,
+  }) async {
+    final data = await ApiClient.instance.request(
+      '/api/services/app/Quora/SetSessionState',
+      method: 'POST',
+      headers: _studentClientHeaders,
+      data: jsonEncode({'sessionId': sessionId, 'state': state}),
+    );
+    _logResponse('SetSessionState', data);
+  }
+
   static Future<void> addMessage({
     required String content,
     required String sessionId,
@@ -94,6 +273,7 @@ class QuoraApi {
     final data = await ApiClient.instance.request(
       '/api/services/app/Quora/AddMessage',
       method: 'POST',
+      headers: _studentClientHeaders,
       data: jsonEncode({
         'content': content,
         'sessionId': sessionId,
@@ -101,6 +281,50 @@ class QuoraApi {
       }),
     );
     _logResponse('AddMessage', data);
+  }
+
+  /// 当前学生订阅的课程；提问时只保留 [QuoraCourse.canAsk]。
+  static Future<List<QuoraCourse>> getSubscribedCourses() async {
+    final data = await ApiClient.instance.request(
+      '/api/services/app/StudentUser/CoursesSubscribed',
+      method: 'POST',
+      headers: _studentClientHeaders,
+    );
+    _logResponse('CoursesSubscribed', data);
+    final result = data is Map ? data['result'] : null;
+    if (result is! List) return <QuoraCourse>[];
+    return result
+        .whereType<Map>()
+        .map((e) => QuoraCourse.fromJson(Map<String, dynamic>.from(e)))
+        .where((course) => course.id.isNotEmpty)
+        .toList();
+  }
+
+  /// 发起提问。`content` 是画板 ZIP 地址，`snapshot` 是预览图地址。
+  /// 返回新建会话的 id。
+  static Future<String> createSession({
+    required String courseId,
+    required String content,
+    required String snapshot,
+    String summary = '',
+  }) async {
+    final data = await ApiClient.instance.request(
+      '/api/services/app/Quora/CreateSession',
+      method: 'POST',
+      headers: _studentClientHeaders,
+      data: jsonEncode({
+        'content': content,
+        'courseId': courseId,
+        'snapshot': snapshot,
+        'summary': summary,
+      }),
+    );
+    _logResponse('CreateSession', data);
+    final result = data is Map ? data['result'] : null;
+    if (result == null) {
+      throw ApiException('发起提问失败，请稍后重试');
+    }
+    return result.toString();
   }
 
   static void _logResponse(String endpoint, Object? data) {

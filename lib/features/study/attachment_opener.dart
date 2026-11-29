@@ -1,22 +1,25 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/html/column_content.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/util/file_saver.dart';
 import '../../core/util/urls.dart';
-import '../../shared/widgets/common.dart';
+import '../../data/models/quiz.dart';
+import '../../shared/widgets/image_preview.dart';
 
 /// 附件统一分发：
 /// - `.pdf`   → 原生 PDF 预览
+/// - `.pptx`  → App 内 PPT 预览（内置 pptx 渲染引擎）
 /// - `.html`  → 内置浏览器直接打开
 /// - 视频     → 内嵌播放器
-/// - 其它     → 交给系统应用
+/// - 其它     → App 内文件信息页（下载，不再自动跳浏览器）
 ///
 /// 入参既可能是网页 `window.JsToJava.open_file(url)` 的裸地址，
 /// 也可能是文章里的 `zyattachment://open?...` 包装链接。
@@ -51,6 +54,17 @@ void openAttachment(BuildContext context, String rawUrl, {String? forceKind}) {
     );
     return;
   }
+  if (declaredKind == 'ppt' ||
+      declaredKind == 'pptx' ||
+      path.endsWith('.pptx') ||
+      path.endsWith('.ppt')) {
+    debugPrint('[openAttachment] -> PPT 预览页');
+    context.push(
+      '/file/pptx?url=${Uri.encodeQueryComponent(url)}'
+      '&name=${Uri.encodeQueryComponent(name)}',
+    );
+    return;
+  }
   if (declaredKind == 'html' ||
       path.endsWith('.html') ||
       path.endsWith('.htm')) {
@@ -68,12 +82,8 @@ void openAttachment(BuildContext context, String rawUrl, {String? forceKind}) {
       path.endsWith('.gif') ||
       path.endsWith('.webp') ||
       path.endsWith('.bmp')) {
-    debugPrint('[openAttachment] -> 原生图片预览');
-    context.push(
-      '/lesson/viewer?kind=image'
-      '&url=${Uri.encodeQueryComponent(url)}'
-      '&name=${Uri.encodeQueryComponent(name)}',
-    );
+    debugPrint('[openAttachment] -> 通用图片预览');
+    unawaited(showImagePreview(context, url: url, name: name));
     return;
   }
   if (declaredKind == 'video' ||
@@ -101,8 +111,12 @@ void openAttachment(BuildContext context, String rawUrl, {String? forceKind}) {
     );
     return;
   }
-  debugPrint('[openAttachment] -> 系统外部应用');
-  _launchExternal(context, url);
+  debugPrint('[openAttachment] -> 未知文件下载页');
+  context.push(
+    '/lesson/viewer?kind=file'
+    '&url=${Uri.encodeQueryComponent(url)}'
+    '&name=${Uri.encodeQueryComponent(name)}',
+  );
 }
 
 /// 给 WebView 注册 JS 桥的接收端。
@@ -119,6 +133,7 @@ void registerAttachmentHandlers(
     'open_file': null,
     'open_html': 'html',
     'open_pdf': 'pdf',
+    'open_ppt': 'ppt',
     'open_video': 'video',
     'open_audio': 'audio',
   };
@@ -138,7 +153,8 @@ void registerAttachmentHandlers(
 /// 优客畅学（平板端 Web）的旧式桥 handler。
 ///
 /// 页面通过 `window.flutter_inappwebview._callHandler(name, func, JSON.stringify(args))`
-/// 调用这些名字，其中视频/附件复用统一分发，练习类暂无对应页面，交给 [onUnsupported] 提示。
+/// 调用这些名字，其中视频/附件复用统一分发，
+/// `exercise` / `exercise_view` / `exercise_statistic` 进入原生习题页。
 void registerLessonHandlers(
   InAppWebViewController controller,
   BuildContext context, {
@@ -167,25 +183,81 @@ void registerLessonHandlers(
     openAttachment(context, url, forceKind: 'video');
   });
 
-  reg('exercise_view', (_) => onUnsupported('练习查看'));
-  reg('exercise', (_) => onUnsupported('练习'));
-  reg('exercise_statistic', (_) => onUnsupported('练习统计'));
+  /// 页面里的参数顺序：`[courseId, catalogId, groupId, status]`。
+  void openExercise(
+    List<dynamic> args, {
+    required bool forceView,
+    bool statistic = false,
+  }) {
+    if (args.length < 3) {
+      onUnsupported('习题');
+      return;
+    }
+    final courseId = _asInt(args[0]);
+    final catalogId = _asInt(args[1]);
+    final groupId = _asInt(args[2]);
+    if (courseId <= 0 || catalogId <= 0 || groupId <= 0) {
+      onUnsupported('习题');
+      return;
+    }
+    // status=2 表示已经做完；exercise_view 是作者视角的只读入口。
+    final status = args.length > 3 ? _asInt(args[3]) : null;
+    final review = forceView || status == 2;
+    final location =
+        '/lesson/quiz?courseId=$courseId&catalogId=$catalogId'
+        '&groupId=$groupId&mode=${review ? 'view' : 'do'}'
+        '${statistic ? '&statistic=1' : ''}';
+    unawaited(
+      context.push<void>(
+        location,
+        extra: (QuizCompletion completion) {
+          // 完成后同步官方页面的按钮状态：立即做题 → 查看习题 + 正确率。
+          unawaited(_updateExerciseInWebView(controller, completion));
+        },
+      ),
+    );
+  }
+
+  reg('exercise', (args) => openExercise(args, forceView: false));
+  reg('exercise_view', (args) => openExercise(args, forceView: true));
+  reg(
+    'exercise_statistic',
+    (args) => openExercise(args, forceView: true, statistic: true),
+  );
+}
+
+int _asInt(dynamic value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  return int.tryParse(value?.toString() ?? '') ?? 0;
+}
+
+/// 调用官方页面里的 `window.updateExercise(...)`。
+///
+/// 参数必须是 JSON 字符串（页面内部会 `JSON.parse`），
+/// 例如 `{"groupId":2651,"progress":19,"status":2}`。
+Future<void> _updateExerciseInWebView(
+  InAppWebViewController controller,
+  QuizCompletion completion,
+) async {
+  final payload = jsonEncode(<String, dynamic>{
+    'groupId': completion.groupId,
+    'progress': completion.progress,
+    'status': completion.status,
+  });
+  try {
+    await controller.evaluateJavascript(
+      source:
+          'window.updateExercise && window.updateExercise(${jsonEncode(payload)})',
+    );
+  } catch (e) {
+    debugPrint('[LessonWeb] updateExercise failed: $e');
+  }
 }
 
 String _fileNameOf(String url) {
   final segments = Uri.tryParse(url)?.pathSegments ?? const <String>[];
   return segments.isEmpty ? '附件' : segments.last;
-}
-
-Future<void> _launchExternal(BuildContext context, String url) async {
-  try {
-    final uri = Uri.parse(url);
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-      if (context.mounted) showToast(context, '无法打开该附件');
-    }
-  } catch (_) {
-    if (context.mounted) showToast(context, '打开附件失败');
-  }
 }
 
 /// 下载附件到本地（PDF 预览页与附件查看器共用），返回保存路径

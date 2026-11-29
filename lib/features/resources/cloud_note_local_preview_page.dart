@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_motion.dart';
 import '../../shared/widgets/common.dart';
+import 'cloud_note_interactive_view.dart';
 import 'cloud_note_local_document.dart';
-import 'cloud_note_renderer.dart';
 
 /// Standalone viewer for the native 中育云笔记 directory format.
 ///
@@ -110,8 +112,8 @@ class _CloudNoteLocalPreviewPageState extends State<CloudNoteLocalPreviewPage> {
                         onPressed: pageIndex == 0
                             ? null
                             : () => _pageController.previousPage(
-                                duration: const Duration(milliseconds: 180),
-                                curve: Curves.easeOut,
+                                duration: AppMotion.spatialDefaultDuration,
+                                curve: AppMotion.spatialDefaultCurve,
                               ),
                         icon: const Icon(Icons.chevron_left),
                       ),
@@ -121,8 +123,8 @@ class _CloudNoteLocalPreviewPageState extends State<CloudNoteLocalPreviewPage> {
                         onPressed: pageIndex == document.pages.length - 1
                             ? null
                             : () => _pageController.nextPage(
-                                duration: const Duration(milliseconds: 180),
-                                curve: Curves.easeOut,
+                                duration: AppMotion.spatialDefaultDuration,
+                                curve: AppMotion.spatialDefaultCurve,
                               ),
                         icon: const Icon(Icons.chevron_right),
                       ),
@@ -132,6 +134,13 @@ class _CloudNoteLocalPreviewPageState extends State<CloudNoteLocalPreviewPage> {
               Expanded(
                 child: PageView.builder(
                   controller: _pageController,
+                  physics: switch (defaultTargetPlatform) {
+                    TargetPlatform.windows ||
+                    TargetPlatform.linux ||
+                    TargetPlatform.macOS =>
+                      const NeverScrollableScrollPhysics(),
+                    _ => null,
+                  },
                   itemCount: document.pages.length,
                   onPageChanged: (value) => setState(() => _index = value),
                   itemBuilder: (context, index) => Padding(
@@ -157,7 +166,7 @@ class _CloudNoteLocalPageView extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       clipBehavior: Clip.antiAlias,
-      child: CloudNoteLocalPagePreview(page: page),
+      child: CloudNoteInteractivePageView(page: page),
     );
   }
 }

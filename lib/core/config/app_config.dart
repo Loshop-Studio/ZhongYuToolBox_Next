@@ -30,29 +30,6 @@ class AppConfig {
   static const String supportQqGroup = '1067807011';
   static const String projectUrl = 'https://github.com/Loshop-Studio';
 
-  /// 学科常量（复刻旧项目 SUBJECTS）
-  static const List<({int id, String name})> subjects = [
-    (id: 4, name: '语文'),
-    (id: 5, name: '数学'),
-    (id: 6, name: '外语'),
-    (id: 7, name: '物理'),
-    (id: 8, name: '化学'),
-    (id: 9, name: '生物'),
-    (id: 10, name: '政治'),
-    (id: 11, name: '历史'),
-    (id: 12, name: '地理'),
-    (id: 13, name: '全科专用（级部发布）'),
-    (id: 14, name: '信息技术'),
-    (id: 15, name: '通用技术'),
-    (id: 24, name: '体育与健康'),
-    (id: 34, name: '技术'),
-    (id: 35, name: '艺术'),
-    (id: 41, name: '研创大任务'),
-    (id: 42, name: '级部管理'),
-    (id: 53, name: '家务劳动'),
-    (id: 66, name: '调查问卷'),
-  ];
-
   /// 预设学校（其它学校通过 discover 解析）
   ///
   static const List<SchoolPreset> schoolPresets = [
@@ -76,12 +53,16 @@ class SchoolPreset {
 }
 
 /// 中育 AES 密钥（复刻 index.js generateAesKey）：按当天日期动态生成 16 字符 key
-String generateZyAesKey() {
+String generateZyAesKey() => generateZyAesKeyFor(DateTime.now());
+
+/// 按指定日期生成云笔记 AES key。
+///
+/// 密钥与加密当天绑定，调试历史流量（例如昨天的接口密文）时需要传入那一天。
+String generateZyAesKeyFor(DateTime date) {
   const table = ":F0wKU!Qg3}UkbW+w[:9|D3-5h=:T;7t#_GZ4#G;~ZNSq{8;}QIP>'{q.lje";
-  final now = DateTime.now();
-  final year = now.year;
-  final month = now.month;
-  final day = now.day;
+  final year = date.year;
+  final month = date.month;
+  final day = date.day;
 
   final mixed = 33 + day * month * 33;
   final head = String.fromCharCode((mixed % 94) + 33);

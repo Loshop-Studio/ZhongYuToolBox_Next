@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,8 +6,9 @@ import '../../core/config/app_config.dart';
 import '../../core/network/api_exception.dart';
 import '../../data/api/oss_api.dart';
 import '../../shared/widgets/common.dart';
+import 'cloud_note_api_decrypt_card.dart';
 
-/// 开发工具：OSS 上传测试（复刻 DevelopView）
+/// 开发工具：OSS 上传测试（复刻 DevelopView）+ 云笔记 API 解密
 class DevelopPage extends StatefulWidget {
   const DevelopPage({super.key});
 
@@ -70,19 +69,38 @@ class _DevelopPageState extends State<DevelopPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('OSS 上传', style: Theme.of(context).textTheme.titleSmall),
+                      Text(
+                        'OSS 上传',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
                       const SizedBox(height: 10),
                       DropdownButtonFormField<String>(
                         initialValue: _prefix,
+                        elevation: 0,
+                        dropdownColor: Theme.of(
+                          context,
+                        ).colorScheme.surfaceContainer,
                         decoration: const InputDecoration(
                           labelText: '上传类型',
                           border: OutlineInputBorder(),
                         ),
                         items: const [
-                          DropdownMenuItem(value: 'manage_v2', child: Text('manage_v2')),
-                          DropdownMenuItem(value: 'note_v2', child: Text('note_v2')),
-                          DropdownMenuItem(value: 'eval_v2', child: Text('eval_v2')),
-                          DropdownMenuItem(value: 'mistake_v2', child: Text('mistake_v2')),
+                          DropdownMenuItem(
+                            value: 'manage_v2',
+                            child: Text('manage_v2'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'note_v2',
+                            child: Text('note_v2'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'eval_v2',
+                            child: Text('eval_v2'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'mistake_v2',
+                            child: Text('mistake_v2'),
+                          ),
                         ],
                         onChanged: (value) =>
                             setState(() => _prefix = value ?? 'manage_v2'),
@@ -93,7 +111,9 @@ class _DevelopPageState extends State<DevelopPage> {
                         icon: _uploading
                             ? const SizedBox.square(
                                 dimension: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
                               )
                             : const Icon(Icons.upload_file),
                         label: const Text('选择文件并上传'),
@@ -104,8 +124,10 @@ class _DevelopPageState extends State<DevelopPage> {
                         const SizedBox(height: 8),
                         OutlinedButton.icon(
                           onPressed: () async {
-                            await Clipboard.setData(ClipboardData(text: _lastUrl!));
-                            if (!mounted) return;
+                            await Clipboard.setData(
+                              ClipboardData(text: _lastUrl!),
+                            );
+                            if (!context.mounted) return;
                             showToast(context, '已复制');
                           },
                           icon: const Icon(Icons.copy, size: 18),
@@ -116,6 +138,8 @@ class _DevelopPageState extends State<DevelopPage> {
                   ),
                 ),
               ),
+              const SizedBox(height: 8),
+              const CloudNoteApiDecryptCard(),
               const SizedBox(height: 8),
               Card(
                 child: ListTile(

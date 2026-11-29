@@ -29,6 +29,11 @@ constexpr const wchar_t kGetPreferredBrightnessRegValue[] = L"AppsUseLightTheme"
 // The number of Win32Window objects that currently exist.
 static int g_active_window_count = 0;
 
+// Same blue as the splash image. The window paints this while Flutter starts,
+// so Windows does not flash white before the Flutter splash is visible.
+constexpr COLORREF kSplashBackground = RGB(59, 136, 195);
+static HBRUSH g_splash_background_brush = nullptr;
+
 using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
 
 // Scale helper to convert logical scaler values to physical using passed in
@@ -97,7 +102,8 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
     window_class.hInstance = GetModuleHandle(nullptr);
     window_class.hIcon =
         LoadIcon(window_class.hInstance, MAKEINTRESOURCE(IDI_APP_ICON));
-    window_class.hbrBackground = 0;
+    g_splash_background_brush = CreateSolidBrush(kSplashBackground);
+    window_class.hbrBackground = g_splash_background_brush;
     window_class.lpszMenuName = nullptr;
     window_class.lpfnWndProc = Win32Window::WndProc;
     RegisterClass(&window_class);
@@ -108,6 +114,10 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
 
 void WindowClassRegistrar::UnregisterWindowClass() {
   UnregisterClass(kWindowClassName, nullptr);
+  if (g_splash_background_brush != nullptr) {
+    DeleteObject(g_splash_background_brush);
+    g_splash_background_brush = nullptr;
+  }
   class_registered_ = false;
 }
 

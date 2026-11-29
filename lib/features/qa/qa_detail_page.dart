@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -7,13 +10,26 @@ import '../../core/network/api_exception.dart';
 import '../../core/network/api_client.dart';
 import '../../core/plugins/plugin_models.dart';
 import '../../core/storage/image_cache_manager.dart';
+import '../../core/storage/session_manager.dart';
 import '../../core/util/formatters.dart';
 import '../../core/util/urls.dart';
 import '../../data/api/quora_api.dart';
 import '../../data/models/quora.dart';
 import '../../shared/widgets/common.dart';
+import '../../shared/widgets/fab_menu.dart';
+import '../../shared/widgets/image_preview.dart';
 import '../../shared/widgets/plugin_actions.dart';
 import '../../shared/widgets/user_avatar.dart';
+import 'board_editor_page.dart';
+import 'quora_board_upload.dart';
+
+/// 从图片搜索/收藏列表进入详情时携带的收藏状态与回调。
+class QaDetailExtra {
+  const QaDetailExtra({required this.isCollect, this.onCollectChanged});
+
+  final bool isCollect;
+  final ValueChanged<bool>? onCollectChanged;
+}
 
 /// 问答详情：左侧消息列表 + 右侧内容 + 右下角回复按钮
 class QaDetailPage extends StatefulWidget {
@@ -21,12 +37,20 @@ class QaDetailPage extends StatefulWidget {
     super.key,
     required this.sessionId,
     this.askUserPhoto = '',
+    this.initialCollected = false,
+    this.showCollect = false,
+    this.onCollectChanged,
   });
 
   final String sessionId;
 
   /// 会话里提问者的头像：GetMessages 不带头像时用作兜底
   final String askUserPhoto;
+  final bool initialCollected;
+
+  /// 只有收藏相关入口（收藏 tab / 图片搜索结果）才显示右上角收藏按钮。
+  final bool showCollect;
+  final ValueChanged<bool>? onCollectChanged;
 
   @override
   State<QaDetailPage> createState() => _QaDetailPageState();
@@ -39,10 +63,14 @@ class _QaDetailPageState extends State<QaDetailPage> {
   String? _error;
   List<QuoraMessage> _messages = <QuoraMessage>[];
   int _selectedIndex = 0;
+  late bool _collected;
+  QuoraSessionInfo? _sessionInfo;
+  bool _markingUnderstood = false;
 
   @override
   void initState() {
     super.initState();
+    _collected = widget.initialCollected;
     _load();
   }
 
@@ -70,7 +98,84 @@ class _QaDetailPageState extends State<QaDetailPage> {
     });
   }
 
+  Future<void> _toggleCollect() async {
+    final next = !_collected;
+    setState(() => _collected = next);
+    try {
+      await QuoraApi.setCollect(sessionId: widget.sessionId, isCollect: next);
+      widget.onCollectChanged?.call(next);
+      if (mounted) showToast(context, next ? '已收藏' : '已取消收藏');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _collected = !next);
+      showToast(context, errorText(e));
+    }
+  }
+
+  /// 回复：画板 → 上传 ZIP/预览图 → AddMessage → 刷新会话。
+  Future<void> _startReply() async {
+    final result = await Navigator.of(context, rootNavigator: true)
+        .push<String>(
+          MaterialPageRoute<String>(
+            builder: (_) => BoardEditorPage(
+              sessionId: widget.sessionId,
+              submit: BoardSubmitRequest(label: '发送', onSubmit: _submitReply),
+            ),
+          ),
+        );
+    if (result == null || !mounted) return;
+    await _load();
+    if (mounted) showToast(context, '回复已发送');
+  }
+
+  Future<String> _submitReply(Uint8List zip, Uint8List png) async {
+    final files = await QuoraBoardUpload.upload(zip, png);
+    await QuoraApi.addMessage(
+      content: files.zipUrl,
+      sessionId: widget.sessionId,
+      snapshot: files.pngUrl,
+    );
+    return 'sent';
+  }
+
+  bool get _isOwnSession {
+    final info = _sessionInfo;
+    final userId = SessionManager.instance.session.userId;
+    return info != null && userId.isNotEmpty && info.askUserId == userId;
+  }
+
+  bool get _canMarkUnderstood =>
+      _isOwnSession && _sessionInfo?.understood != true;
+
+  Future<void> _loadSessionInfo() async {
+    try {
+      final info = await QuoraApi.getSessionById(widget.sessionId);
+      if (mounted) setState(() => _sessionInfo = info);
+    } catch (_) {
+      // 会话详情只用于「懂了」按钮，失败不影响消息展示。
+    }
+  }
+
+  Future<void> _markUnderstood() async {
+    if (_markingUnderstood) return;
+    setState(() => _markingUnderstood = true);
+    try {
+      await QuoraApi.setSessionState(sessionId: widget.sessionId, state: 2);
+      if (!mounted) return;
+      setState(() {
+        _sessionInfo = _sessionInfo?.copyWith(state: 2);
+        _markingUnderstood = false;
+      });
+      showToast(context, '已标记为了懂');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _markingUnderstood = false);
+      showToast(context, errorText(e));
+    }
+  }
+
   Future<void> _load() async {
+    unawaited(_loadSessionInfo());
     setState(() {
       _loading = true;
       _error = null;
@@ -100,6 +205,38 @@ class _QaDetailPageState extends State<QaDetailPage> {
         leading: BackButton(onPressed: () => Navigator.of(context).maybePop()),
         title: const Text('问题详情'),
         actions: [
+          if (widget.showCollect)
+            IconButton(
+              tooltip: _collected ? '取消收藏' : '收藏',
+              icon: Icon(_collected ? Icons.star : Icons.star_border),
+              onPressed: _toggleCollect,
+            ),
+          if (_canMarkUnderstood)
+            TextButton(
+              onPressed: _markingUnderstood ? null : _markUnderstood,
+              child: _markingUnderstood
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('懂了'),
+            )
+          else if (_isOwnSession && _sessionInfo?.understood == true)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.check_circle,
+                    size: 16,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  const SizedBox(width: 4),
+                  const Text('已懂了'),
+                ],
+              ),
+            ),
           IconButton(
             tooltip: '刷新',
             icon: const Icon(Icons.refresh),
@@ -136,7 +273,25 @@ class _QaDetailPageState extends State<QaDetailPage> {
           const SizedBox(width: 4),
         ],
       ),
-      body: _buildBody(),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          _buildBody(),
+          Positioned.fill(
+            child: FabMenu(
+              tooltip: '回复',
+              heroTag: 'qa-detail-reply-${widget.sessionId}',
+              items: [
+                FabMenuItem(
+                  label: '回复',
+                  icon: Icons.reply,
+                  onSelected: _startReply,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -383,19 +538,7 @@ class _QaDetailPageState extends State<QaDetailPage> {
   }
 
   void _previewImage(BuildContext context, String snapshot) {
-    showDialog<void>(
-      context: context,
-      builder: (_) => Dialog(
-        insetPadding: const EdgeInsets.all(16),
-        child: InteractiveViewer(
-          child: CachedNetworkImage(
-            imageUrl: imageDisplayUrl(absoluteOssUrl(snapshot)),
-            cacheManager: ZyImageCacheManager.instance,
-            fit: BoxFit.contain,
-          ),
-        ),
-      ),
-    );
+    showImagePreview(context, url: snapshot);
   }
 }
 

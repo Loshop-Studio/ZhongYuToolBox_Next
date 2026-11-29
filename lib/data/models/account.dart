@@ -27,11 +27,14 @@ class Account {
   /// 同一学校 + 同一用户视为一个账号
   String get id => '${origin}|${userId.isNotEmpty ? userId : userName}';
 
-  String get origin {
+  /// 从接口地址取协议 + 域名 + 端口（不含路径），用于账号隔离。
+  static String originOf(String apiBaseUrl) {
     final parsed = Uri.tryParse(apiBaseUrl);
     if (parsed == null || parsed.host.isEmpty) return apiBaseUrl;
     return '${parsed.scheme}://${parsed.host}${parsed.hasPort ? ':${parsed.port}' : ''}';
   }
+
+  String get origin => originOf(apiBaseUrl);
 
   String get displayName => realName.isNotEmpty ? realName : userName;
 

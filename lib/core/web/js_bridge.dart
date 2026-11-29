@@ -27,7 +27,34 @@ const String jsToJavaBridgeScript = '''
   bridge.open_file = function (url) { call('open_file', url); };
   bridge.open_html = function (url) { call('open_html', url); };
   bridge.open_pdf = function (url) { call('open_pdf', url); };
+  bridge.open_ppt = function (url) { call('open_ppt', url); };
   bridge.open_video = function (url) { call('open_video', url); };
+
+  window.JsToJava = bridge;
+})();
+''';
+
+/// 问卷调查页刷新登录态的 JS handler 名，配合
+/// [questionnaireRefreshTokenScript] 使用。
+const String questionnaireRefreshTokenHandler = 'refresh_token';
+
+/// 问卷调查页的刷新登录桥。
+///
+/// 官方问卷页在接口返回 401 时调 `window.JsToJava.refreshToken()`（旧版满意度
+/// App 用 `addJavascriptInterface` 暴露的同步方法）。Flutter 侧没有同步接口，
+/// 这里转发给 flutter_inappwebview 的 handler，由原生刷新登录态后重新加载页面。
+const String questionnaireRefreshTokenScript = '''
+(function () {
+  var bridge = window.JsToJava || {};
+
+  bridge.refreshToken = function () {
+    try { console.log('[JsToJava] refreshToken'); } catch (e) {}
+    try {
+      if (window.flutter_inappwebview && window.flutter_inappwebview.callHandler) {
+        window.flutter_inappwebview.callHandler('refresh_token');
+      }
+    } catch (e) {}
+  };
 
   window.JsToJava = bridge;
 })();
@@ -121,58 +148,46 @@ const String columnVideoReplaceScript = r'''
 })();
 ''';
 
-/// 隐藏在线专栏页面里官方自带的返回箭头
-/// `<i class="anticon anticon-left card-icon">`：App 侧 AppBar 已有返回键，
-/// 避免与官方返回箭头重复。MutationObserver 兜住 SPA 异步渲染。
-const String columnHideBackArrowScript = r'''
+/// 隐藏在线专栏页面官方自带的顶栏与底栏。
+///
+/// 原生 App 已经有自己的顶栏（标题 + 点赞 / 收藏 / 评论），官方页面里的
+/// `.top-container`（返回箭头 + 标题 + 作者）和 `.fix-bottom-div`
+/// （更新时间 + 点赞 / 收藏 / 评论）会与原生顶栏重复，这里一并隐藏。
+///
+/// 用注入 `<style>` 的方式而不是删节点：SPA 切文章时会重新渲染 DOM，
+/// CSS 一直生效，也不会打断框架对节点的引用。MutationObserver 兜住
+/// `<head>` 被替换、style 被清掉的情况。
+const String columnHideOfficialChromeScript = r'''
 (function () {
-  function hide() {
-    var els = document.querySelectorAll('.anticon-left.card-icon');
-    for (var i = 0; i < els.length; i++) {
-      els[i].style.display = 'none';
-    }
-  }
-  hide();
-  if (!window.__zyHideChrome) {
-    var timer = null;
-    window.__zyHideChrome = new MutationObserver(function () {
-      if (timer) return;
-      timer = setTimeout(function () {
-        timer = null;
-        hide();
-      }, 60);
-    });
-    window.__zyHideChrome.observe(document.documentElement, {
-      childList: true,
-      subtree: true
-    });
-  }
-})();
-''';
+  var STYLE_ID = 'zy-article-chrome-style';
+  var CSS = '.top-container, .fix-bottom-div { display: none !important; }';
 
-/// 删除移动端在线专栏页面底部的“最近更新”时间。
-/// MutationObserver 兜住 SPA 异步渲染和文章切换后重新插入的节点。
-const String columnRemoveMobileUpdateTimeScript = r'''
-(function () {
-  function removeUpdateTime() {
-    var els = document.querySelectorAll('.bottom-time-span');
-    for (var i = 0; i < els.length; i++) {
-      if (els[i].parentNode) {
-        els[i].parentNode.removeChild(els[i]);
-      }
-    }
+  function ensureStyle() {
+    if (document.getElementById(STYLE_ID)) return;
+    var target = document.head || document.documentElement;
+    if (!target) return;
+    var style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = CSS;
+    target.appendChild(style);
   }
-  removeUpdateTime();
-  if (!window.__zyRemoveMobileUpdateTime) {
+
+  if (!document.documentElement) {
+    document.addEventListener('DOMContentLoaded', ensureStyle, { once: true });
+    return;
+  }
+
+  ensureStyle();
+  if (!window.__zyHideOfficialChrome) {
     var timer = null;
-    window.__zyRemoveMobileUpdateTime = new MutationObserver(function () {
+    window.__zyHideOfficialChrome = new MutationObserver(function () {
       if (timer) return;
       timer = setTimeout(function () {
         timer = null;
-        removeUpdateTime();
+        ensureStyle();
       }, 60);
     });
-    window.__zyRemoveMobileUpdateTime.observe(document.documentElement, {
+    window.__zyHideOfficialChrome.observe(document.documentElement, {
       childList: true,
       subtree: true
     });
@@ -181,6 +196,10 @@ const String columnRemoveMobileUpdateTimeScript = r'''
 ''';
 
 /// 接管在线专栏网页里的评论入口。
+///
+/// 官方底栏（`.fix-bottom-div`）已经由 [columnHideOfficialChromeScript] 隐藏，
+/// 这里保留接管逻辑兜底：SPA 若把评论入口渲染到别处，点击仍统一进入
+/// Flutter 评论页，而不是在 webview 里再开一个官方评论页。
 ///
 /// 在 document start 阶段先注册捕获监听，抢在网页框架的事件委托之前阻断点击；
 /// 同时 clone 节点以移除节点及其子元素上的监听器，再清除内联 on* 属性。

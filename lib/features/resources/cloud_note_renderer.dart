@@ -88,6 +88,15 @@ Future<Map<String, ui.Image>> loadCloudNotePageImages({
 
 String _cloudNoteImageKey(String path, double width) => '$path@$width';
 
+/// Page size of a note page, including the extra sheet allowed by MoveConfig.
+Size cloudNoteIntrinsicSize({
+  required CloudNoteSnapshot snapshot,
+  CloudNotePageMetadata? metadata,
+}) => CloudNoteSnapshotPainter(
+  snapshot: snapshot,
+  metadata: metadata,
+).intrinsicSize;
+
 /// Renders the native 中育云笔记 snapshot format without using the older
 /// ZIP/blackboard renderer.
 class CloudNoteSnapshotView extends StatefulWidget {
@@ -369,6 +378,7 @@ class _CloudNoteLocalPagePreviewState extends State<CloudNoteLocalPagePreview> {
     if (bytes == null) {
       return fallback ?? const Center(child: Text('该页没有可用的本地预览'));
     }
+    // 主页面图只用于查看/缩放，点击不再触发全屏图片预览。
     return InteractiveViewer(
       minScale: 0.2,
       maxScale: 8,
@@ -651,7 +661,12 @@ class CloudNoteSnapshotPainter extends CustomPainter {
     canvas.drawImageRect(
       image,
       source,
-      Rect.fromLTWH(0, 0, rect.width, rect.width * image.height / image.width),
+      Rect.fromLTWH(
+        rect.left,
+        rect.top,
+        rect.width,
+        rect.width * image.height / image.width,
+      ),
       Paint()
         ..isAntiAlias = false
         ..filterQuality = FilterQuality.none,
@@ -793,8 +808,9 @@ class CloudNoteSnapshotPainter extends CustomPainter {
         textPainter.paint(
           canvas,
           Offset(
-            textOffsetX,
-            baseline -
+            rect.left + textOffsetX,
+            rect.top +
+                baseline -
                 textPainter.computeDistanceToActualBaseline(
                   TextBaseline.alphabetic,
                 ),

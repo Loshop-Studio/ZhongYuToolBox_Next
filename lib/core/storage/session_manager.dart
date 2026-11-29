@@ -53,6 +53,18 @@ class SessionManager extends ChangeNotifier {
     return cached.isNotEmpty ? cached : '';
   }
 
+  /// 本地数据按账号隔离用的键：`origin|userId`（与 [Account.id] 一致）。
+  ///
+  /// 账号列表丢失但会话还在时，退回用会话里的学校地址 + 用户名，
+  /// 保证同一个账号前后读到的还是同一份数据。
+  String get accountKey {
+    final account = currentAccount;
+    if (account != null) return account.id;
+    final userName = session.userName;
+    if (userName.isEmpty) return '';
+    return '${Account.originOf(session.apiBaseUrl)}|$userName';
+  }
+
   Future<void> bootstrap() async {
     await LocalStore.instance.init();
     _loadAccounts(await LocalStore.instance.readSecret(LocalStore.keyAccounts));

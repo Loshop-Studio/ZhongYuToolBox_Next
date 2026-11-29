@@ -1,14 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/config/app_config.dart';
+import 'core/mcp/mcp_navigation.dart';
+import 'core/mcp/mcp_service.dart';
 import 'core/plugins/plugin_manager.dart';
 import 'core/storage/session_manager.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_prefs.dart';
+import 'core/web/app_webview_environment.dart';
+import 'core/web/webview_prefs.dart';
 import 'data/api/track_api.dart';
 import 'features/about/force_update_page.dart';
 import 'features/auth/block_page.dart';
+import 'features/resources/cloud_note_text_font.dart';
 import 'router.dart';
 
 class ZhongYuApp extends StatefulWidget {
@@ -47,10 +53,36 @@ class _ZhongYuAppState extends State<ZhongYuApp> {
   }
 
   Future<void> _bootstrap() async {
+    // These were awaited in main() before the first frame; doing them here
+    // lets the branded splash render immediately on every platform.
+    await AppWebViewEnvironment.initialize();
+    await CloudNoteTextFonts.ensureLoaded();
+
     final session = SessionManager.instance;
     await session.bootstrap();
     await ThemePrefs.instance.init();
+    await WebViewPrefs.instance.init();
     await PluginManager.instance.init();
+
+    // MCP 工具里的页面跳转统一走 go_router。
+    McpNavigation.go = (location, {replace = false}) {
+      if (replace) {
+        appRouter.go(location);
+      } else {
+        appRouter.push(location);
+      }
+    };
+    McpNavigation.back = () {
+      if (!appRouter.canPop()) return false;
+      appRouter.pop();
+      return true;
+    };
+    // 读取本地设置；若上次开启了 MCP，则随 App 自动启动本地服务。
+    try {
+      await McpService.instance.init();
+    } catch (error) {
+      debugPrint('[MCP] 初始化失败: $error');
+    }
 
     // 启动强制更新检测：仅用 electron 渠道（Flutter 端共用）。
     // 接口不返回下载链接，仅用于判断是否需要强制升级。
@@ -159,21 +191,51 @@ class _ZhongYuAppState extends State<ZhongYuApp> {
 class _SplashPage extends StatelessWidget {
   const _SplashPage();
 
+  static const Color _splashColor = Color(0xFF3B88C3);
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        statusBarBrightness: Brightness.dark,
+      ),
+      child: Scaffold(
+        backgroundColor: _splashColor,
+        body: Stack(
+          fit: StackFit.expand,
           children: [
-            Image.asset('assets/icon/icon.png', width: 96, height: 96),
-            const SizedBox(height: 16),
-            const Text(
-              '中育Toolbox',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+            Image.asset(
+              'assets/splash/splash.png',
+              fit: BoxFit.contain,
+              filterQuality: FilterQuality.medium,
+              errorBuilder: (context, error, stackTrace) => const ColoredBox(
+                color: _splashColor,
+                child: Center(
+                  child: Icon(
+                    Icons.school_outlined,
+                    size: 72,
+                    color: Colors.white70,
+                  ),
+                ),
+              ),
             ),
-            const SizedBox(height: 20),
-            const CircularProgressIndicator(),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 40 + bottomInset,
+              child: const Center(
+                child: SizedBox.square(
+                  dimension: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white70,
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),

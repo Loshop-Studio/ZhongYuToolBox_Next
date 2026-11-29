@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -8,6 +9,7 @@ import 'package:pointycastle/export.dart' as pc;
 
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
+import 'picture_record_api.dart';
 
 /// 上传类型 -> fc 数值映射（复刻 V_MAP）
 const Map<String, int> _vMap = {
@@ -178,6 +180,11 @@ class OssApi {
     final status = response.statusCode ?? 0;
     if (status < 200 || status >= 300) {
       throw ApiException('OSS 上传失败($status)');
+    }
+    // 图片类上传（图库、随身答画板、PDF 页图、错题截图……）都向服务端报备一次，
+    // 用于事后溯源。旁路请求：失败不影响上传结果。
+    if (mime.startsWith('image/')) {
+      unawaited(PictureRecordApi.recordPictures([url]));
     }
     return url;
   }

@@ -14,7 +14,7 @@
 | 资源 | `/note`、`/picture` | 顶部「笔记 / 图库」切换；笔记列表、笔记详情、图库网格 + 大图 |
 | 测评 | `/exam` | 测评任务列表、题目、概览、题目分析（HTML）；右上角入口进错题本 |
 | 主页 | `LoginView`、`AppDownloadsView`、`linspirer`、`DevelopView`、`AboutView` | 账号卡片、切换用户、未完成测评统计、各功能入口 |
-| 学习 | `/column`、`/lesson` | 在线专栏（学科→专栏→文章→详情 HTML）；顶部按钮进优客畅学（课程→目录→章节 HTML） |
+| 学习 | `/column`、`/lesson` | 在线专栏（学科→专栏→文章→详情 HTML）；顶部按钮进优客畅学（在学 / 公开课程 → 订阅 → 目录 → 章节 HTML → 习题 / 画板作答） |
 | 问答 | `/quora` | 领域、会话列表、会话详情、发消息 |
 
 ### 登录模型（本期重点改造）
@@ -114,7 +114,7 @@ Account { id(origin|userId 或临时 uuid), schoolCode, schoolName, userName, pa
   4. 写会话 + 更新账号 `lastLoginAt`
   5. 启动 60s 定时器：`tokenExpire - now <= 10s && now < refreshExpire` → `RefreshToken`
 - 401 处理：先 refresh，失败再 `autoRelogin()`，仍失败清会话跳登录页（`dio` 拦截器内单例锁，避免并发风暴）。
-- `accountKey = origin(apiBaseUrl) | userId`，用于按账号隔离本地缓存。
+- `accountKey = origin(apiBaseUrl) | userId`，用于按账号隔离本地缓存。领创的设备绑定信息也按 `accountKey` 存在 `settings.json`（`linspirer_binding:<accountKey>`）；旧版只有一份全局绑定，升级后首次读取时迁移给当时打开领创页的账号。绑定完成且应用接口能正常调用后，「绑定」tab 自动隐藏，需要换设备时从右上角「更换设备」重新打开。
 
 ### 4.2 中育 AES
 
@@ -191,7 +191,7 @@ Account { id(origin|userId 或临时 uuid), schoolCode, schoolName, userName, pa
 ### 5.8 学习
 
 - 在线专栏：学科 → 专栏 → 文章列表（分页 + 搜索）→ 文章详情（HTML，`HitAsync` 上报已读）。
-- 顶部按钮「优客畅学」→ 课程列表（循环分页）→ 章节目录 → 章节内容（HTML）。
+- 顶部按钮「优客畅学」→ 课程列表（在学课程循环分页 / 公开课程懒加载）→ 公开课程订阅 → 章节目录 → 章节内容（HTML）→ 习题（做题 / 查看解析，桌面端题目与作答分两栏）。
 
 ### 5.9 问答
 
@@ -202,7 +202,7 @@ Account { id(origin|userId 或临时 uuid), schoolCode, schoolName, userName, pa
 
 - 账号卡片（头像、姓名、学校、切换用户按钮）。
 - 未完成测评卡片：「未完成测评 N」「M 份可订正客观题」+「一键订正」按钮（本期禁用并提示）。
-- 入口网格（可配置列表）：云笔记、图库、随身答、中育应用下载、领创、开发工具、关于与支持作者。
+- 入口网格（可配置列表）：云笔记、图库、随身答、优客畅学、错题本、选课、网阅联考、问卷调查、中育应用下载、领创、开发工具、关于与支持作者。
 - 消息 / 设置入口（设置：主题、清除缓存、检查更新、退出登录）。
 
 ---
@@ -230,7 +230,7 @@ Account { id(origin|userId 或临时 uuid), schoolCode, schoolName, userName, pa
 | 题目 HTML | `/Question/View/{qstId}?showAnalysis=true` | GET |
 | 错题本 | `MistakeBook/GetMyMistakeBooksAsync`、`SearchMistakeQstItemsAsync`、`MultiRemoveMistakeItemsAsync`、`GetMistakeQstItemDetailInfoAsync` | GET/POST |
 | 专栏 | `appWebSite/GetTopicSpecialAsync`、`SearchMyPagesByColIdAsync`、`GetPageAsync`、`HitAsync`、`GetSpecialCatalogAsync`、`GetMyCatalogPagesAsync`、`Message/GetMyMessageListAsync` | GET/POST |
-| 优客畅学 | `/SelfStudy/api/Learn/LearningCourses`、`CourseDetail`、`readContent` | GET |
+| 优客畅学 | `/SelfStudy/api/Learn/LearningCourses`、`CourseDetail`、`readContent`、`LearnCourse`、`UnLearnCourse`、`Channel/All`、`learn/startQuiz`、`learn/updateQuiz`、`learn/CompleteQuiz`、`learn/showQuiz` | GET/POST |
 | 随身答 | `Quora/GetCatalogs`、`Quora/GetSessions`、会话消息接口 | GET/POST |
 
 字段与请求体严格照抄旧实现（`src/api/*.ts`），不做字段重命名。
@@ -296,7 +296,14 @@ Account { id(origin|userId 或临时 uuid), schoolCode, schoolName, userName, pa
 > 用户确认：导入 PDF、一键订正、矢量画板渲染、应用下载、领创、开发工具、消息中心 **按计划留到后续**，本期不实现。
 >
 > 后续用户追加要求「所有功能一个个核对，旧的功能全部迁移」，已完成：应用下载、开发工具、消息中心（专栏消息）、纠错本详情解析、图库上传、笔记导出 PDF / 下载 zip、登录上报与封禁、关于与检查更新。
-> 仍待实现：PDF 导入（需 pdfium）、矢量画板、随身答画板、一键订正、领创、本地分享。
+> 仍待实现：PDF 导入（需 pdfium）、矢量画板、一键订正、领创、本地分享。
+> 已完成（本次）：随身答「作答」画板编辑（画笔/橡皮/颜色/线宽/撤销重做/清空），按窗口切换左侧或底部工具栏，保存为官方 `quora_v2` 静态画板 ZIP 到应用数据目录 `boards/qa/`，并可在详情页回看。
+> 已完成（本次追加）：画板编辑器对齐官方随身答（直线/虚线/荧光笔、选择移动、缩放平移、图片/文字/图形、背景、录制/录音、录制时间裁剪），MD3E 无阴影、顶角按钮浮在画板上、编辑器使用根导航隐藏底部 tab；导出自动裁剪空白；选中对象后框底部显示编辑/边框/删除操作列表。
+> 已完成（本次追加）：「+ → 提问」：课程选择（`CoursesSubscribed`，仅 `allowQuora && state==1`，桌面弹窗 / 移动底部抽屉）+ 可选标题 → 画板 → OSS 上传 ZIP/预览图 → `Quora/CreateSession` → 打开新会话。
+> 已完成（本次追加）：详情页右下 FAB「回复」：画板 → OSS 上传 ZIP/预览图 → `Quora/AddMessage` → 刷新会话。
+> 已完成（本次追加）：本人发起的会话详情右上「懂了」（`GetSessionById` 判断 `askUserId`，`SetSessionState(state: 2)`）；移除详情页「本地作答 / 本地画板」入口。
+> 已完成（本次追加）：主页「网阅联考」入口 —— `GET /api/dn/GetDnUrl?clientType=2`（`AppName: com.zykj.insight`、`AppVersion: 1`）换取东泥免登录地址，内置 WebView 打开，支持刷新 / 页面后退 / 浏览器打开，失败重试重新取地址。
+> 已完成（本次追加）：主页「问卷调查」入口 —— 内置 WebView 打开学校网页端 `{webServer}/index.html?time=…&apiHost=…&apiToken=…&schoolCode=…#index/questionnaireQuery`（复刻旧版满意度 App 的地址拼装：`webServer` 缺失时把 `apiHost` 的 `api` 段换成 `school`，dev/test 走演示环境）；注入 `window.JsToJava.refreshToken()` 桥，网页 401 时按 refreshToken → 本地凭据重登恢复登录态并带新 token 重载当前路由，自动重载最多 2 次防止死循环。
 
 ### 校验结果
 

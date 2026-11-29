@@ -3,9 +3,12 @@
 本目录实现「中育云笔记」本地缓存的解析与矢量渲染，代码集中在
 `lib/features/resources/cloud_note_*.dart`。
 
+> 磁盘格式的完整说明（两代布局、字段表、为什么会有两种格式）见
+> [cloud_note_note_format.md](cloud_note_note_format.md)。
+
 ## 磁盘布局
 
-笔记根目录下每个时间戳目录是一页：
+笔记根目录下每个时间戳目录对应一个版本（通常一页，也可能含重复页面目录）：
 
 ```
 <note>/<timestamp>/<page-uuid>/
@@ -50,6 +53,34 @@
   `CloudNoteTextFonts.ensureLoaded()` 在启动时用 `FontLoader` 注册该字体；
   需要换成别的设备字体时可用 `CLOUD_NOTE_TEXT_FONT_PATH` 指定文件，
   最终回退到内置 Roboto Flex（配合 1.04 缩放标定）。
+
+## PDF 导出（矢量）
+
+`NoteExportService.buildPdf` 不再拼接截图，而是把本地原生数据写成真正的
+矢量 PDF（A4，12pt 页边距，内容等比居中）：
+
+- 页面背景、网格线、笔迹（含二次贝塞尔平滑、虚线）、几何图形（矩形/椭圆/多边形）
+  写成 PDF 路径；笔画宽度、端点与虚线间距按页面坐标输出，缩放不失真。
+- 文字逐行布局（与屏幕渲染同一套换行与基线算法），用**内嵌的
+  HarmonyOS Sans SC 子集字体**绘制，因此可选中、可搜索、可复制；
+  `get_text()` 可还原原文（`笔记编辑` → U+7B14/8BB0/7F16/8F91）。
+  字体字节来自 `CloudNoteTextFonts.fontBytesFor()`，外部字体/回退字体同样生效。
+- `res/image` 里的图片按原始字节嵌入（PNG/JPEG/WebP，带 alpha 的走 SMask），
+  位置与裁切由图片节点的矩阵决定；图片本身仍是位图，这是 PDF 图片的固有属性。
+- 导出前会等 `NoteApi.syncLocalResources(waitForAll: true)` 把该笔记的
+  `page_mdb`/`res/image` 全部落盘；只有本地确实缺矢量数据的页才回退成
+  整页截图位图（混合 PDF）。
+
+实现：`lib/features/resources/cloud_note_pdf_exporter.dart`。
+验证：
+
+```
+$env:CLOUD_NOTE_NOTES_ROOT='C:\...\userNote\30875\note'
+flutter test --no-pub -r expanded test/cloud_note_pdf_sample_test.dart
+```
+
+导出结果写入系统临时目录的 `cloud_note_pdf_export`；单元测试
+`test/cloud_note_pdf_exporter_test.dart` 断言路径/字体/图片操作符与页数。
 
 ## 校验
 

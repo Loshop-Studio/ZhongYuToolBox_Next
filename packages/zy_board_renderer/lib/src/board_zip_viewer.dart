@@ -755,17 +755,8 @@ class _BoardScene extends StatelessWidget {
     final color = page is BlackboardPage
         ? Color.alphaBlend(Color(background), Colors.white)
         : Color(background);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: color,
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x33000000),
-            blurRadius: 8,
-            offset: Offset(0, 2),
-          ),
-        ],
-      ),
+    return ColoredBox(
+      color: color,
       child: ClipRect(
         clipper: drawArea != null && !drawArea.isEmpty
             ? _SketchAreaClipper(drawArea, size.width / page.size.width)

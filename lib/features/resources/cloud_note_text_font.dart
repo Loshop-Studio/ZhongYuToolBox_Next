@@ -104,6 +104,7 @@ abstract final class CloudNoteTextFonts {
   static CloudNoteTextFont _current = CloudNoteTextFont.declaredDevice;
   static bool _loaded = false;
   static String? _overridePath;
+  static ByteData? _externalBytes;
 
   /// Font used by the painter.
   static CloudNoteTextFont get current => _current;
@@ -149,12 +150,25 @@ abstract final class CloudNoteTextFonts {
     return _current;
   }
 
+  /// Font bytes matching [font], for embedding the typeface in a PDF.
+  static Future<ByteData?> fontBytesFor(CloudNoteTextFont font) async {
+    if (font.family == cloudNoteFallbackFontFamily) {
+      return rootBundle.load(cloudNoteFallbackFontAsset);
+    }
+    if (font.family == cloudNoteLoadedFontFamily) {
+      return _externalBytes ?? rootBundle.load(cloudNoteDeviceFontAsset);
+    }
+    return rootBundle.load(cloudNoteDeviceFontAsset);
+  }
+
   static Future<CloudNoteTextFont?> _loadFile(File file) async {
     try {
       if (!await file.exists()) return null;
       final bytes = await file.readAsBytes();
       if (bytes.length < 1024) return null;
-      await _register(cloudNoteLoadedFontFamily, ByteData.sublistView(bytes));
+      final data = ByteData.sublistView(bytes);
+      await _register(cloudNoteLoadedFontFamily, data);
+      _externalBytes = data;
       return CloudNoteTextFont(
         family: cloudNoteLoadedFontFamily,
         measureScale: 1,

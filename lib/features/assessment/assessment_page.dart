@@ -7,11 +7,25 @@ import '../../core/responsive/breakpoints.dart';
 import '../../data/api/exam_api.dart';
 import '../../data/models/exam.dart';
 import '../../shared/widgets/common.dart';
+import '../../shared/widgets/master_detail_stage.dart';
 import '../../shared/widgets/plugin_actions.dart';
+import 'exam_detail_page.dart';
+import 'exam_pending_store.dart';
 
-/// 测评 tab：新测评列表（已完成作业 / 待处理作业 / 全部作业）
+/// 测评 tab：新测评列表（已完成作业 / 待处理作业 / 全部作业）。
+///
+/// 桌面端与学习页一致：左栏任务列表（顶部 tab 切换），右栏测评详情；
+/// 分界线可拖动，任务选中态高亮。移动端保持整页跳转。
 class AssessmentPage extends StatefulWidget {
-  const AssessmentPage({super.key});
+  const AssessmentPage({super.key, this.tasksLoader, this.detailBuilder});
+
+  /// 可选：替换任务数据源 / 右侧详情（测试、预览用）。
+  final Future<({List<ExamTask> items, int total})> Function(
+    int page,
+    int listType,
+  )?
+  tasksLoader;
+  final Widget Function(ExamTask task)? detailBuilder;
 
   @override
   State<AssessmentPage> createState() => _AssessmentPageState();
@@ -28,6 +42,7 @@ class _AssessmentPageState extends State<AssessmentPage>
   final ScrollController _controller = ScrollController();
   late final TabController _tabController;
   final List<ExamTask> _tasks = <ExamTask>[];
+  ExamTask? _selectedTask;
   int _listType = 4;
   int _page = 1;
   int _total = 0;
@@ -64,6 +79,7 @@ class _AssessmentPageState extends State<AssessmentPage>
     setState(() {
       _listType = type;
       _tasks.clear();
+      _selectedTask = null;
     });
     _reload();
   }
@@ -73,6 +89,12 @@ class _AssessmentPageState extends State<AssessmentPage>
         _controller.position.maxScrollExtent - 240) {
       _loadMore();
     }
+  }
+
+  Future<({List<ExamTask> items, int total})> _fetchTasks(int page) {
+    final loader = widget.tasksLoader;
+    if (loader != null) return loader(page, _listType);
+    return ExamApi.getTasks(page, taskListType: _listType);
   }
 
   /// 列表底部：加载中 / 加载更多 / 已全部加载
@@ -127,8 +149,14 @@ class _AssessmentPageState extends State<AssessmentPage>
       _error = null;
     });
     try {
-      final result = await ExamApi.getTasks(1, taskListType: _listType);
+      final result = await _fetchTasks(1);
       if (!mounted || seq != _requestSeq) return;
+      // 待处理列表与底部「测评」tab 角标同源，顺手回填，省一次请求。
+      if (_listType == 1) {
+        ExamPendingStore.instance.applyCount(
+          result.total > 0 ? result.total : result.items.length,
+        );
+      }
       setState(() {
         _tasks
           ..clear()
@@ -153,7 +181,7 @@ class _AssessmentPageState extends State<AssessmentPage>
     final seq = _requestSeq;
     setState(() => _loadingMore = true);
     try {
-      final result = await ExamApi.getTasks(_page + 1, taskListType: _listType);
+      final result = await _fetchTasks(_page + 1);
       if (!mounted || seq != _requestSeq) return;
       final known = _tasks.map(_taskKey).toSet();
       final fresh = <ExamTask>[];
@@ -210,39 +238,106 @@ class _AssessmentPageState extends State<AssessmentPage>
           ),
           const SizedBox(width: 8),
         ],
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: [for (final tab in _tabs) Tab(text: tab.label)],
+        bottom: desktop ? null : _buildTabBar(),
+      ),
+      body: desktop ? _buildDesktop(context) : _buildMobile(context),
+    );
+  }
+
+  TabBar _buildTabBar({bool scrollable = false}) {
+    final textTheme = Theme.of(context).textTheme;
+    return TabBar(
+      controller: _tabController,
+      isScrollable: scrollable,
+      tabAlignment: scrollable ? TabAlignment.start : TabAlignment.fill,
+      dividerColor: Colors.transparent,
+      indicatorSize: TabBarIndicatorSize.label,
+      labelStyle: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+      unselectedLabelStyle: textTheme.titleSmall?.copyWith(
+        fontWeight: FontWeight.w500,
+      ),
+      tabs: [for (final tab in _tabs) Tab(text: tab.label)],
+    );
+  }
+
+  Widget _buildMobile(BuildContext context) {
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 760),
+        child: Column(
+          children: [
+            if (!_loading && _error == null && _tasks.isNotEmpty)
+              _buildCountLine(),
+            Expanded(child: _buildTaskList(desktop: false)),
+          ],
         ),
       ),
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: desktop ? 980 : 760),
-          child: Column(
-            children: [
-              if (!_loading && _error == null && _tasks.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      _total > _tasks.length
-                          ? '共 $_total 项，已加载 ${_tasks.length} 项'
-                          : '已加载 ${_tasks.length} 项',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
+    );
+  }
+
+  Widget _buildDesktop(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final selected = _selectedTask;
+    return MasterDetailStage(
+      sourcePane: Column(
+        children: [
+          SizedBox(
+            height: 56,
+            child: Row(
+              children: [
+                Expanded(child: _buildTabBar(scrollable: true)),
+                IconButton.filledTonal(
+                  tooltip: '刷新',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _reload,
+                  icon: const Icon(Icons.refresh),
+                  style: IconButton.styleFrom(
+                    backgroundColor: scheme.surfaceContainerHigh,
                   ),
                 ),
-              Expanded(child: _buildBody()),
-            ],
+                const SizedBox(width: 12),
+              ],
+            ),
+          ),
+          if (!_loading && _error == null && _tasks.isNotEmpty)
+            _buildCountLine(),
+          Expanded(child: _buildTaskList(desktop: true)),
+        ],
+      ),
+      listPane: selected == null
+          ? const _AssessmentPlaceholder()
+          : KeyedSubtree(
+              key: ValueKey<String>('exam-${selected.id}'),
+              child:
+                  widget.detailBuilder?.call(selected) ??
+                  ExamDetailPage(
+                    taskId: selected.id,
+                    name: selected.name,
+                    embedded: true,
+                  ),
+            ),
+    );
+  }
+
+  Widget _buildCountLine() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          _total > _tasks.length
+              ? '共 $_total 项，已加载 ${_tasks.length} 项'
+              : '已加载 ${_tasks.length} 项',
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
         ),
       ),
     );
   }
 
-  Widget _buildBody() {
+  Widget _buildTaskList({required bool desktop}) {
     if (_loading) return const LoadingView(text: '正在加载测评…');
     if (_error != null) return ErrorView(message: _error!, onRetry: _reload);
     if (_tasks.isEmpty) {
@@ -250,55 +345,174 @@ class _AssessmentPageState extends State<AssessmentPage>
     }
     return RefreshIndicator(
       onRefresh: _reload,
-      child: ListView.separated(
+      child: ListView.builder(
         controller: _controller,
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(top: 8, bottom: 32),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
         itemCount: _tasks.length + 1,
-        separatorBuilder: (_, index) => index < _tasks.length - 1
-            ? const Divider(height: 1, indent: 56, endIndent: 16)
-            : const SizedBox.shrink(),
         itemBuilder: (context, index) {
           if (index >= _tasks.length) return _buildFooter();
           final task = _tasks[index];
-          return ListTile(
-            shape: const RoundedRectangleBorder(
-              borderRadius: BorderRadius.zero,
-            ),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 6,
-            ),
-            leading: Icon(
-              Icons.assignment_outlined,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            title: Text(
-              task.name,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-            subtitle: task.subject.isEmpty && task.createTime.isEmpty
-                ? null
-                : Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      [
-                        if (task.subject.isNotEmpty) task.subject,
-                        if (task.createTime.isNotEmpty) task.createTime,
-                      ].join(' · '),
-                    ),
-                  ),
-            trailing: Icon(
-              Icons.chevron_right,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-            onTap: () => context.push(
-              '/exam/${task.id}?name=${Uri.encodeComponent(task.name)}',
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _AssessmentTaskTile(
+              task: task,
+              selected: desktop && _selectedTask?.id == task.id,
+              onTap: () {
+                if (desktop) {
+                  if (_selectedTask?.id == task.id) return;
+                  setState(() => _selectedTask = task);
+                  return;
+                }
+                context.push(
+                  '/exam/${task.id}?name=${Uri.encodeComponent(task.name)}',
+                );
+              },
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// 测评任务卡片：M3E 圆角色调容器 + 图标胶囊。
+class _AssessmentTaskTile extends StatelessWidget {
+  const _AssessmentTaskTile({
+    required this.task,
+    required this.onTap,
+    this.selected = false,
+  });
+
+  final ExamTask task;
+  final VoidCallback onTap;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final foreground = selected
+        ? scheme.onSecondaryContainer
+        : scheme.onSurface;
+    final secondary = selected
+        ? scheme.onSecondaryContainer.withValues(alpha: 0.72)
+        : scheme.onSurfaceVariant;
+    final meta = [
+      if (task.subject.isNotEmpty) task.subject,
+      if (task.createTime.isNotEmpty) task.createTime,
+    ].join(' · ');
+
+    return Material(
+      color: selected ? scheme.secondaryContainer : scheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: selected
+                      ? scheme.onSecondaryContainer.withValues(alpha: 0.1)
+                      : scheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.assignment_outlined,
+                  size: 20,
+                  color: selected
+                      ? scheme.onSecondaryContainer
+                      : scheme.onPrimaryContainer,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      task.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        height: 1.3,
+                        color: foreground,
+                      ),
+                    ),
+                    if (meta.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        meta,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelSmall?.copyWith(color: secondary),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(Icons.chevron_right, size: 18, color: secondary),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 右栏还没有选中测评时的占位。
+class _AssessmentPlaceholder extends StatelessWidget {
+  const _AssessmentPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 96,
+              height: 96,
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer.withValues(alpha: 0.72),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.assignment_outlined,
+                size: 44,
+                color: scheme.onPrimaryContainer,
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              '从左侧选择一个测评',
+              textAlign: TextAlign.center,
+              style: textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '题目、概览和分析会显示在这里',
+              textAlign: TextAlign.center,
+              style: textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+                height: 1.45,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

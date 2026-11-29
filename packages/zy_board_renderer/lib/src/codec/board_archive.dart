@@ -53,6 +53,73 @@ class BoardArchive {
     return bundle;
   }
 
+  /// An empty Quora answer page. The page directory sits at the ZIP root and
+  /// there is no notebook header, matching the `quora_v2` answer archives
+  /// (`page_router.bin` + `<uuid>/header.bin|router.bin|snapshot.bin`).
+  factory BoardArchive.blankAnswerPage({
+    Size size = const Size(1600, 1000),
+    int backgroundColor = -1,
+    PaperRuling ruling = PaperRuling.plain,
+    int lineColor = 0xffEEEEEE,
+    double lineSpacing = 64,
+  }) {
+    final width = size.width.isFinite && size.width >= 1
+        ? size.width.round()
+        : 1600;
+    final height = size.height.isFinite && size.height >= 1
+        ? size.height.round()
+        : 1000;
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final lineConfig = header.BackgroundLineConfig(lineSpace: lineSpacing);
+    if (ruling != PaperRuling.plain) {
+      lineConfig
+        ..lineColor = lineColor.toSigned(32)
+        ..lineType = ruling == PaperRuling.grid
+            ? line.BackgroundLineTypeEnum.STAGGERED
+            : line.BackgroundLineTypeEnum.HORIZONTAL;
+    }
+    final meta = header.Header(
+      version: 6,
+      width: width,
+      height: height,
+      createDate: Int64(stamp),
+      updateDate: Int64(stamp),
+      defaultBackgroundColor: backgroundColor.toSigned(32),
+      lastBackgroundColor: backgroundColor.toSigned(32),
+      moveConfig: header.MoveConfig(
+        isEnable: true,
+        verticalTranslate: true,
+        horizontalTranslate: true,
+        maxHeightTimes: 5,
+        maxWidthTimes: 1,
+      ),
+      defaultBackgroundLineConfig: header.BackgroundLineConfig.fromBuffer(
+        lineConfig.writeToBuffer(),
+      ),
+      lastBackgroundLineConfig: header.BackgroundLineConfig.fromBuffer(
+        lineConfig.writeToBuffer(),
+      ),
+    );
+    final bundle = BoardArchive._('answer.zip', Archive(), null);
+    bundle._appendBlackboardPage(
+      '',
+      meta,
+      pages.PageRouter(),
+      pageName: _newPageId(),
+    );
+    return bundle;
+  }
+
+  static String _newPageId() {
+    final random = math.Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+        '${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
+
   bool get canAddBlackboardPage =>
       current is BlackboardPage &&
       (current as BlackboardPage).supportsArtworkEditing &&
@@ -76,8 +143,9 @@ class BoardArchive {
   void _appendBlackboardPage(
     String root,
     header.Header meta,
-    pages.PageRouter indexFile,
-  ) {
+    pages.PageRouter indexFile, {
+    String? pageName,
+  }) {
     final listed = indexFile.pageInfo;
     final pageIndex =
         listed.fold(-1, (int last, info) => math.max(last, info.pageIndex)) + 1;
@@ -87,13 +155,19 @@ class BoardArchive {
       ...changed.keys,
     };
     var n = listed.length + 1;
+    bool taken(String value) =>
+        listed.any((p) => p.name == value) ||
+        occupied.any((p) => p == root + value || p.startsWith('$root$value/'));
     String name;
-    do {
-      name = 'p${n++}';
-    } while (listed.any((p) => p.name == name) ||
-        occupied.any((p) => p == root + name || p.startsWith('$root$name/')));
-    final prefix = '$root$name/';
+    if (pageName != null && pageName.isNotEmpty && !taken(pageName)) {
+      name = pageName;
+    } else {
+      do {
+        name = 'p${n++}';
+      } while (taken(name));
+    }
     final stamp = DateTime.now().millisecondsSinceEpoch;
+    final prefix = '$root$name/';
     final id = 'web-root-$name-$stamp';
     // BasePageControl.addRootGraph uses float extrema as an unbounded canvas.
     const limit = _rootLimit;
@@ -865,7 +939,12 @@ class BlackboardPage extends BoardFile {
   }
 
   @override
-  void draw(Ink ink) {
+  void draw(
+    Ink ink, {
+    bool? isPlay,
+    int? delayTime,
+    int? duration,
+  }) {
     if (ink.points.isEmpty) return;
     final root = doc.graphSnapshot;
     final routerPath = '${dir}router.bin';
@@ -875,7 +954,10 @@ class BlackboardPage extends BoardFile {
     // Native V6 records the pen interval even when editing outside playback.
     // Only strokes created during a recording consume time on its timeline.
     final v6 = supportsArtworkEditing;
-    final command = cmd.CommandSource_CommandInfo(isPlay: !v6);
+    final command = cmd.CommandSource_CommandInfo(
+      isPlay: isPlay ?? !v6,
+      delayTime: Int64(delayTime ?? 0),
+    );
     if (ink.erase) {
       final removed = cmd.CommandSource_CommandInfo_GraphRemove();
       for (var i = strokes.length - 1; i >= 0; i--) {
@@ -913,13 +995,14 @@ class BlackboardPage extends BoardFile {
         bottom: local.map((p) => p.dy).reduce(math.max),
       );
       final filename = _nextName('touch');
-      final info = src.TouchSource_TouchInfo(
-        paint: paint.Paint(
-          width: ink.width,
-          color: ink.argb.toSigned(32),
-          style: 1,
-        ),
-      );
+      final strokePaint = ink.boardPaint == null
+          ? paint.Paint()
+          : paint.Paint.fromBuffer(ink.boardPaint!.writeToBuffer());
+      strokePaint
+        ..width = ink.width
+        ..color = ink.argb.toSigned(32)
+        ..style = ink.boardPaint?.style ?? 1;
+      final info = src.TouchSource_TouchInfo(paint: strokePaint);
       final timestamps = ink.eventTimes;
       final clock = timestamps != null && timestamps.length == ink.points.length
           ? timestamps
@@ -964,11 +1047,16 @@ class BlackboardPage extends BoardFile {
         matrix: mat.Matrix(scaleX: 1, scaleY: 1, perSp2: 1),
         sourceFileName: filename,
         sourceId: 0,
+        // Native recorders keep the pen style on the graph as well; readers
+        // that fall back to the snapshot then draw the same stroke.
+        paint: info.paint,
       );
       root.childGraph.add(graph);
       command
         ..commandEnum = ce.CommandEnum.ACTION_GRAPH_ADD
-        ..duration = Int64(timeAt(local.length - 1) - timeAt(0))
+        ..duration = Int64(
+          duration ?? (timeAt(local.length - 1) - timeAt(0)),
+        )
         ..data = cmd.CommandSource_CommandInfo_GraphData(
           graphId: graph.id,
           graphEnum: graph.graphEnum,

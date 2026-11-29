@@ -1,22 +1,23 @@
-# 中育工具箱 · Flutter 版
+# 中育Toolbox · Next
 
-由 `D:\Git Repos\ZhongYuToolBox_Rev`（Vue3 + Element Plus）迁移而来的跨平台客户端，支持 **Windows / Android / iOS**。
+由 `ZhongYuToolBox_Web`（Vue3 + Element Plus）移植而来的跨平台客户端，支持 **Windows / Android / iOS**。
 
 ## 信息架构
 
 5 个底部 / 侧边 tab，窗口宽度 ≥ 900 时自动切换为桌面布局（左侧 NavigationRail）。
 
-| tab | 内容 |
-| --- | --- |
-| 资源 | 顶部「云笔记 / 图库」切换；笔记目录、搜索、回收站、桌面端左右分栏；图库网格 + 大图 |
-| 测评 | 新测评列表 → 题目（HTML）/ 概览 / 分析；右上角进入错题本 |
-| 主页 | 账号卡片、切换用户、未完成测评统计、功能入口、设置 |
-| 学习 | 在线专栏（学科 → 专栏 → 文章 HTML）、我的收藏，顶部按钮进入优客畅学 |
-| 问答 | 随身答（领域筛选、会话列表、会话详情、回复；画板 ZIP 单页静态显示与录制回放） |
+| tab  | 内容                                                                                                |
+| ---- | --------------------------------------------------------------------------------------------------- |
+| 资源 | 顶部「云笔记 / 图库」切换；笔记目录、搜索、回收站、桌面端左右分栏；图库网格 + 大图                  |
+| 测评 | 新测评列表 → 题目（HTML）/ 概览 / 分析；右上角进入错题本                                           |
+| 主页 | 账号卡片、切换用户、未完成测评统计、功能入口、设置                                                  |
+| 学习 | 在线专栏（学科 → 专栏 → 文章 HTML）、我的收藏，顶部按钮进入优客畅学（在学课程 / 公开课程）        |
+| 问答 | 随身答（领域筛选、会话列表、会话详情、回复、提问；画板 ZIP 静态显示与录制回放；官方同款画板编辑器） |
 
 登录为账号列表式：首次「添加账号」（选学校 → 输入用户名密码），之后打开应用或切换用户都会用本地保存的凭据自动登录。
 
 预设学校：`sxz`（江苏省锡中）、`sxzbh`（省锡中滨湖分校）、`bjsbsz`、`sxzxx`（江苏省锡山高级中学锡西分校）、`sxzsyxx`，也可输入其它学校代码走 discover。
+
 > `bjsbsz` 当前在 discovery 网关返回 `{"name":"Unknown"}`（无 server），作为预设保留，登录时会提示「该校服务暂不可用」，待确认正确代码。
 
 ## 目录结构
@@ -68,7 +69,7 @@ iOS 需在 macOS 上 `flutter build ios`。
 - 云笔记：`/CloudNotes/api/Notes/*`、`/CloudNotes/api/Resources/*`
   - 参数与响应体都是 **AES-ECB/PKCS7 + Base64**，key 由当天日期动态生成（`lib/core/config/app_config.dart` 的 `generateZyAesKey`，与旧实现一致）
   - GET 参数密文直接拼在 `?` 之后，不带参数名
-- 其余：图库 `PictureLibrary/*`、测评 `Task/*` + `LearningSituations/*`、错题本 `MistakeBook/*`、专栏 `appWebSite/*`、优客畅学 `/SelfStudy/api/Learn/*`、随身答 `Quora/*`
+- 其余：图库 `PictureLibrary/*`、测评 `Task/*` + `LearningSituations/*`、错题本 `MistakeBook/*`、专栏 `appWebSite/*`、优客畅学 `/SelfStudy/api/Learn/*`（含 `startQuiz` / `updateQuiz` / `CompleteQuiz` / `showQuiz`）+ `Channel/All`、随身答 `Quora/*`、网阅联考 `/api/dn/GetDnUrl`
 
 401 时统一走「refreshToken → 本地凭据重登 → 重试一次」，失败清空会话回登录页。
 
@@ -77,14 +78,32 @@ iOS 需在 macOS 上 `flutter build ios`。
 - 多账号登录/切换/删除，凭据保存在应用数据目录的 JSON 文件（`accounts.json` / `session.json` / `settings.json`），设置页可查看数据目录路径
 - 登录上报与封禁拦截（`tbapi.loshop.com.cn`），命中封禁全屏阻断
 - 资源：文件夹导航、面包屑、全部笔记视图、搜索、回收站、重命名、移动、移入回收站、新建文件夹 / 新建笔记、笔记导出 PDF、笔记下载 zip
-- 图库：网格分页、上传（OSS STS 直传 + `AddPictureAsync`）、大图详情（打开原图 / 下载 / 移入回收站）
+- 图库：网格分页、FAB →「上传图片」→ 相册/拍照（OSS STS 直传 + `AddPictureAsync`）、大图详情（打开原图 / 下载 / 移入回收站）
+- 图片预览：全局统一灰色遮罩，支持拖拽 / 双指 / Ctrl+滚轮缩放，左上关闭、右上下载；内容图片和 WebView 里的 `<img>` 都接入（头像、课程封面除外）
 - 测评：已完成/待处理/全部三个作业列表、题目（题干/答案/解析/知识点）、自动识别本人错题、加入官方错题本（WebView 截图上传缩略图）、导出客观题答案 xlsx、概览（总分/均分/最高最低 + 五项进度 + 学生成绩表）、题目分析（分组递归 + 错误学生姓名）
 - 错题本：books → items → 详情（解析题干/答案/解析 + 笔记截图 + 图片笔记）
-- 学习：在线专栏（学科/专栏/搜索 + 文章 HTML 附件卡片）、我的收藏、我的消息（含已读上报）、优客畅学（课程/目录/章节）
+- 学习：在线专栏（学科/专栏/搜索 + 文章 HTML 附件卡片）、我的收藏、我的消息（含已读上报）、优客畅学（在学课程 / 公开课程、订阅与取消订阅、课程目录、章节、习题做题 / 查看解析 / 画板作答）
   - 附件处理：`<img>` 代理、`<video>`/`.pdf-wrapper` → 附件卡片、章节内 `<object>`/`<video>`/ppt/pdf/image-block/习题 改写，点击拦截到附件查看器，支持下载与「下载源文件 .rcf」
-- 问答：领域筛选、学科/关键词/更新时间/参与时间/关注状态筛选、滚动懒加载与自动填充、消息卡片（快照图预览 + 画板入口 + 文字回复）
-- 主页：账号卡片、未完成测评统计、功能入口（选课 / 应用下载 / 开发工具 / 关于与支持 / 设置）
-- 其它：中育应用下载（`CheckUpdateAsync` + APK 完整性/包名校验 + SHA-256）、关于与检查更新、OSS 上传调试
+  - 附件预览：PDF（pdfx/PDFium）、视频（media_kit）、图片、PPT（内置 `@vue-office/pptx` 在 WebView 中渲染，支持文字/图片/表格/组合/图表，无需 Office），右上角均可下载
+  - 未知格式：进入 App 内文件信息页，提供显式「下载文件」按钮，不再自动跳系统浏览器
+- 问答：官方 M3 TabBar 领域分类（最左收藏分类，可横向滚动：Shift+滚轮 / 鼠标拖动 / 手势拖动，桌面靠左，指示条带动画）、关键词 M3 搜索框（桌面在分类栏右侧 / 移动端为 AppBar 搜索按钮）、学科/更新时间/参与时间/关注状态筛选（桌面弹窗 / 移动端底部抽屉）、未读角标（底部问答 tab 数字、分类 tab、卡片未读态；进入详情调 ResetReadState，返回刷新）、图片搜索问题（FAB → 相册/拍照 → OSS → SearchQuora 独立结果页）、收藏（卡片/详情星标、收藏列表懒加载 GetCollectSessions）、滚动懒加载与自动填充、消息卡片（快照图预览 + 画板入口 + 文字回复）
+- 问答分类：`GetCatalogs` 里 `sort == 0` 的「讨论中 / 已归档」是系统分类，固定在最前，不可改名、删除或参与拖动排序；自定义分类按 `sort` 升序。桌面端右击分类栏、移动端长按分类栏打开「编辑分类」（桌面弹窗 / 移动底部抽屉）：`AddCatalog` 新建、`UpdateCatalog` 改名、`DeleteCatalog` 删除、`AlterQuoraCatalogSortAsync` 拖动每行左侧「三」图标排序；右侧编辑/删除按钮固定在行尾，关闭后重拉 `GetCatalogs` 校正 tab 条与未读角标
+- 问答移动：桌面端右击、移动端长按问题卡片进入多选（AppBar 显示「已选 N 项」，支持全选/取消），点「移动到分类」选择目标分类后调 `Quora/MultiChangeCatalog`（`catalogId` + `sessionIds` 批量提交）；桌面弹窗 / 移动底部抽屉，自动排除当前分类，成功后重载列表并刷新分类角标。收藏列表是虚拟分类，不支持移动（长按/右击会提示）
+- 问答画板编辑器：对齐官方随身答工具集——手写/直线/虚线/荧光笔，三档粗细，官方黑 `#000000` / 灰 `#EEEEEE` / 红 `#FF4931` + 自定义取色；橡皮三档；选择/移动/缩放/旋转（非文字对象四角缩放 + 顶部旋转手柄，文字单手柄调整换行宽度）；手势与按钮缩放、平移；插入相册/拍照图片（桌面走 file_picker）、文本框、矩形/椭圆/三角形；背景白/黑/蓝/绿 + 横线/网格；录制时间线与录音；录制裁剪（起止时间，录音只能裁结尾）
+  - 选中对象后，选择框底部浮出操作列表：笔迹/文字「编辑」、图形「边框」、图片「删除」，以及「删除」；编辑可改颜色与粗细/字号
+  - MD3 Expressive：无阴影、描边面板、大圆角；返回/保存/缩放浮在画板之上，画板铺满可用区域
+  - 保存时自动按内容适配页面尺寸，避免竖屏画板导出成下方大片空白的长条；ZIP 结构仍为官方 `quora_v2`（`page_router.bin` + `<uuid>/{header,router,snapshot,screenshot}` + `*_touch.bin`/`*_command.bin`，录制时含 `res/audio`）
+  - 入口：详情页 FAB「回复」、列表 FAB「提问」
+- 问答「懂了」：进入本人发起的会话详情时，右上角显示「懂了」（`Quora/SetSessionState`，`state: 2`）；已标记的会话显示「已懂了」。本人判定用 `GetSessionById` 的 `askUserId` 与当前登录用户比对
+- 问答提问：列表 FAB「+」→「提问」→ 选择课程并填写标题（`StudentUser/CoursesSubscribed`，仅显示 `allowQuora && state == 1` 的课程名称；桌面/平板弹窗，手机底部抽屉）→ 画板作答 → 画板 ZIP 与预览图上传 OSS（`quora_v2`）→ `Quora/CreateSession`（`courseId`、`content`、`snapshot`、`summary`）→ 打开新建会话
+  - 请求头与官方学生端一致：`AppName: com.zykj.student.dialogue`、`AppVersion: 10104`
+- 问答回复：详情右下 FAB「+」→「回复」；画完板后上传 ZIP/预览图 → `Quora/AddMessage`（`content`、`sessionId`、`snapshot`）→ 刷新并定位到最新消息
+- 主页：账号卡片、未完成测评统计、功能入口（选课 / 网阅联考 / 问卷调查 / 应用下载 / 开发工具 / 关于与支持 / 设置）
+- MCP 服务：主页「MCP 服务」卡片 + 管理页。内置本地 Streamable HTTP MCP 服务（JSON-RPC 2.0，令牌鉴权，仅监听 127.0.0.1），把账号、云笔记、图库、测评、错题本、专栏、优客畅学、随身答、消息、应用下载、插件等能力封装为 `tb_*` 工具；App 内所有业务 WebView 都会注册，MCP 可实时读取页面 `innerText` 与 `document.documentElement.outerHTML`，也支持执行 JS、跳转、刷新、前进/后退，并以 `webview://<id>/text|html` resources 暴露。详见 [docs/mcp.md](docs/mcp.md)
+- 网阅联考：主页「网阅联考」→ `GET /api/dn/GetDnUrl?clientType=2`（`AppName: com.zykj.insight`、`AppVersion: 1`）换取东泥免登录地址 → 内置 WebView 打开官方移动端，支持刷新、页面后退、浏览器打开；入口地址带有效期，加载失败重试时重新取地址
+- 问卷调查：主页「问卷调查」→ 内置 WebView 打开学校网页端 `{webServer}/index.html?time=…&apiHost=…&apiToken=…&schoolCode=…#index/questionnaireQuery`（与旧版满意度 App 同一页面；`webServer` 缺失时按 `apiHost` 推导 `school` 域名，dev/test 走演示环境）。网页接口 401 时调 `window.JsToJava.refreshToken()`，原生侧按「refreshToken → 本地凭据重登」恢复登录态后带新 token 重载当前路由；支持刷新、页面后退，加载失败重试重新生成地址
+- 启动/加载画面：使用旧版优客畅学 `splash.9.png`（Android 原生启动图用九宫格；iOS 启动图、Windows 窗口底色和 Flutter 首屏使用同源无标记图）
+- 其它：中育应用下载（`CheckUpdateAsync` + APK 完整性/包名校验 + SHA-256）、关于与检查更新、OSS 上传调试、云笔记 API 解密（粘贴 URL / 响应 JSON / 密文，按日期生成密钥并支持前后 7 天自动探测）
 
 ## 后续计划（需要额外决策）
 
@@ -100,3 +119,7 @@ iOS 需在 macOS 上 `flutter build ios`。
 - [详细插件开发指南、教程与官方上架流程](docs/plugin_development.md)
 - [Flutter/EVC 插件模板](plugin/template/README.md)
 - [获取用户名示例插件](plugin/example/README.md)
+
+## MCP 接入
+
+- [MCP 服务使用说明、客户端配置与工具目录](docs/mcp.md)

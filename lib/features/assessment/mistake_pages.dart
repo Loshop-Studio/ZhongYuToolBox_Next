@@ -13,6 +13,7 @@ import '../../data/api/mistake_api.dart';
 import '../../data/models/mistake.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/content_html_view.dart';
+import '../../shared/widgets/image_preview.dart';
 
 /// 错题本列表
 class MistakeBooksPage extends StatefulWidget {
@@ -204,24 +205,35 @@ class _MistakeItemsPageState extends State<MistakeItemsPage> {
           onTap: () => context.push('/mistake/item/${item.id}'),
           child: Row(
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: SizedBox(
-                  width: 64,
-                  height: 64,
-                  child: item.stemShoot.isEmpty
-                      ? Container(
-                          color: AppColors.field,
-                          child: const Icon(Icons.image_outlined, size: 20),
-                        )
-                      : CachedNetworkImage(
-                          imageUrl: imageDisplayUrl(absoluteOssUrl(item.stemShoot)),
-                          fit: BoxFit.cover,
-                          errorWidget: (_, __, ___) => Container(
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: item.stemShoot.isEmpty
+                    ? null
+                    : () => showImagePreview(context, url: item.stemShoot),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: SizedBox(
+                    width: 64,
+                    height: 64,
+                    child: item.stemShoot.isEmpty
+                        ? Container(
                             color: AppColors.field,
-                            child: const Icon(Icons.broken_image_outlined, size: 18),
+                            child: const Icon(Icons.image_outlined, size: 20),
+                          )
+                        : CachedNetworkImage(
+                            imageUrl: imageDisplayUrl(
+                              absoluteOssUrl(item.stemShoot),
+                            ),
+                            fit: BoxFit.cover,
+                            errorWidget: (_, __, ___) => Container(
+                              color: AppColors.field,
+                              child: const Icon(
+                                Icons.broken_image_outlined,
+                                size: 18,
+                              ),
+                            ),
                           ),
-                        ),
+                  ),
                 ),
               ),
               const SizedBox(width: 12),

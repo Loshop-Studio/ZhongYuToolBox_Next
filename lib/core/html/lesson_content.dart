@@ -91,7 +91,7 @@ class LessonContentProcessor {
         final name = (div.attributes['data-name'] ?? '').trim();
         final url = div.attributes['data-url'] ?? '';
         if (url.isEmpty) continue;
-        // 查看走原始地址（供 Office Online 预览），下载走资源地址
+        // 查看走原始地址（由 App 内置 PPT 渲染器打开），下载走资源地址
         _insertRow(
           div,
           name: name.isNotEmpty ? name : '课件',

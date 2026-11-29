@@ -5,13 +5,13 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/responsive/breakpoints.dart';
 import '../../core/storage/image_cache_manager.dart';
-import '../../core/storage/local_store.dart';
 import '../../core/storage/session_manager.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/api/linspirer_api.dart';
 import '../../data/models/linspirer.dart';
 import '../../shared/widgets/common.dart';
 import '../study/attachment_opener.dart';
+import 'linspirer_binding_store.dart';
 
 /// 领创：设备绑定 / 应用管理 / 管理员密码（复刻旧项目 LinspirerView）
 class LinspirerPage extends StatefulWidget {
@@ -22,17 +22,24 @@ class LinspirerPage extends StatefulWidget {
 }
 
 class _LinspirerPageState extends State<LinspirerPage>
-    with SingleTickerProviderStateMixin {
-  static const List<String> _tabs = ['绑定', '应用', '密码'];
-
+    with TickerProviderStateMixin {
   final SessionManager _session = SessionManager.instance;
-  late final TabController _tabController;
 
   final TextEditingController _swdidController = TextEditingController();
   final TextEditingController _modelController = TextEditingController();
   late final TextEditingController _accountController;
 
-  int _tabIndex = 0;
+  late TabController _tabController;
+  _LinspirerTab _tab = _LinspirerTab.bind;
+
+  /// 已有可用的绑定，决定是否隐藏「绑定」tab。
+  /// 首次绑定时以应用接口调用成功为准；本地已有的绑定在进页面时直接视为可用。
+  bool _bindingUsable = false;
+
+  /// 「绑定」tab 是否可见。校验通过后隐藏，需要换设备时再从右上角打开。
+  bool _showBindTab = true;
+
+  bool _bindingReady = false;
   String _boundSwdid = '';
   String _boundModel = '';
   String _studentId = '';
@@ -47,18 +54,26 @@ class _LinspirerPageState extends State<LinspirerPage>
 
   String get _account => _session.session.userName;
 
+  /// 绑定信息按账号存放，切账号后各看各的设备。
+  String get _accountKey => _session.accountKey;
+
+  List<_LinspirerTab> get _visibleTabs => _showBindTab
+      ? const [_LinspirerTab.bind, _LinspirerTab.apps, _LinspirerTab.password]
+      : const [_LinspirerTab.apps, _LinspirerTab.password];
+
+  String _tabLabel(_LinspirerTab tab) => switch (tab) {
+    _LinspirerTab.bind => '绑定',
+    _LinspirerTab.apps => '应用',
+    _LinspirerTab.password => '密码',
+  };
+
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: _tabs.length, vsync: this);
-    _tabController.addListener(_onTabChanged);
+    _tabController = TabController(length: _visibleTabs.length, vsync: this)
+      ..addListener(_onTabChanged);
     _accountController = TextEditingController(text: _account);
-    _boundSwdid = LocalStore.instance.getString('linspirer_swdid') ?? '';
-    _boundModel = LocalStore.instance.getString('linspirer_model') ?? '';
-    _studentId = LocalStore.instance.getString('linspirer_studentId') ?? '';
-    _swdidController.text = _boundSwdid;
-    _modelController.text = _boundModel;
-    if (_boundSwdid.isNotEmpty) _loadApps();
+    _restoreBinding();
   }
 
   @override
@@ -71,11 +86,85 @@ class _LinspirerPageState extends State<LinspirerPage>
     super.dispose();
   }
 
+  /// 绑定信息按账号存放：进页面时读当前账号的那一份。
+  Future<void> _restoreBinding() async {
+    var binding = LinspirerBinding.none;
+    try {
+      binding = await LinspirerBindingStore.instance.load(_accountKey);
+    } catch (_) {
+      // 读本地数据失败时按未绑定处理，用户重新绑定即可覆盖。
+    }
+    if (!mounted) return;
+    final bound = binding.isBound;
+    setState(() {
+      _boundSwdid = binding.swdid;
+      _boundModel = binding.model;
+      _studentId = binding.studentId;
+      _swdidController.text = _boundSwdid;
+      _modelController.text = _boundModel;
+      _bindingUsable = bound;
+      _bindingReady = true;
+      if (bound) {
+        _showBindTab = false;
+        _syncTabs(select: _LinspirerTab.apps);
+      }
+    });
+    if (bound) await _loadApps();
+  }
+
+  /// tab 数量变化时重建 controller；[select] 指定切换后停留的 tab。
+  void _syncTabs({_LinspirerTab? select}) {
+    final tabs = _visibleTabs;
+    var target = select ?? _tab;
+    if (!tabs.contains(target)) target = tabs.first;
+    _tabController.removeListener(_onTabChanged);
+    _tabController.dispose();
+    _tabController = TabController(
+      length: tabs.length,
+      vsync: this,
+      initialIndex: tabs.indexOf(target),
+    )..addListener(_onTabChanged);
+    _tab = target;
+  }
+
   /// 只在 tab 真正切换时重建，避免滚动/动画过程反复刷新输入框
   void _onTabChanged() {
     if (_tabController.indexIsChanging) return;
-    if (_tabController.index == _tabIndex) return;
-    setState(() => _tabIndex = _tabController.index);
+    final tabs = _visibleTabs;
+    final index = _tabController.index;
+    if (index < 0 || index >= tabs.length) return;
+    final tab = tabs[index];
+    if (tab == _tab) return;
+    setState(() => _tab = tab);
+  }
+
+  /// 首次绑定 / 换设备校验通过后收起「绑定」tab。
+  void _markBindingUsable() {
+    // 用户正在换设备时不能把表单收走。
+    if (_editingBinding) return;
+    if (_bindingUsable && !_showBindTab) return;
+    _bindingUsable = true;
+    _showBindTab = false;
+    _syncTabs(select: _LinspirerTab.apps);
+  }
+
+  /// 从右上角重新打开「绑定」tab，直接进入换设备表单。
+  void _requestRebind() {
+    setState(() {
+      _editingBinding = true;
+      _showBindTab = true;
+      _syncTabs(select: _LinspirerTab.bind);
+    });
+  }
+
+  /// 取消换设备：能正常调用时收回「绑定」tab，回到应用列表。
+  void _cancelRebind() {
+    setState(() {
+      _editingBinding = false;
+      if (!_bindingUsable) return;
+      _showBindTab = false;
+      _syncTabs(select: _LinspirerTab.apps);
+    });
   }
 
   Future<void> _bind() async {
@@ -94,13 +183,20 @@ class _LinspirerPageState extends State<LinspirerPage>
         _boundModel = model;
         _apps = <LinspirerApp>[];
         _editingBinding = false;
+        // 换了设备要重新验证，验证通过前「绑定」tab 先留着。
+        _bindingUsable = false;
       });
-      await LocalStore.instance.setString('linspirer_swdid', swdid);
-      await LocalStore.instance.setString('linspirer_model', model);
-      await _loadApps();
+      await LinspirerBindingStore.instance.save(
+        _accountKey,
+        LinspirerBinding(swdid: swdid, model: model, studentId: _studentId),
+      );
+      final ok = await _loadApps(silent: true);
       if (!mounted) return;
-      showToast(context, '绑定成功，共 ${_apps.length} 个应用');
-      _tabController.animateTo(1);
+      if (ok) {
+        showToast(context, '绑定成功，共 ${_apps.length} 个应用');
+      } else {
+        showToast(context, '绑定成功，但应用列表获取失败，请检查设备号后重试');
+      }
     } catch (e) {
       if (!mounted) return;
       showToast(context, errorText(e));
@@ -109,22 +205,26 @@ class _LinspirerPageState extends State<LinspirerPage>
     }
   }
 
-  Future<void> _loadApps() async {
-    if (_boundSwdid.isEmpty) return;
+  Future<bool> _loadApps({bool silent = false}) async {
+    final swdid = _boundSwdid;
+    final model = _boundModel;
+    if (swdid.isEmpty) return false;
     setState(() => _loadingApps = true);
     try {
-      final apps = await LinspirerApi.getAllApps(
-        _boundSwdid,
-        _account,
-        _boundModel,
-      );
-      if (!mounted) return;
-      setState(() => _apps = apps);
+      final apps = await LinspirerApi.getAllApps(swdid, _account, model);
+      // 换设备后旧的请求结果直接丢掉。
+      if (!mounted || swdid != _boundSwdid) return false;
+      setState(() {
+        _apps = apps;
+        _loadingApps = false;
+        _markBindingUsable();
+      });
+      return true;
     } catch (e) {
-      if (!mounted) return;
-      showToast(context, errorText(e));
-    } finally {
-      if (mounted) setState(() => _loadingApps = false);
+      if (!mounted || swdid != _boundSwdid) return false;
+      setState(() => _loadingApps = false);
+      if (!silent) showToast(context, errorText(e));
+      return false;
     }
   }
 
@@ -197,9 +297,17 @@ class _LinspirerPageState extends State<LinspirerPage>
       appBar: AppBar(
         leading: BackButton(onPressed: () => Navigator.of(context).maybePop()),
         title: const Text('领创'),
+        actions: [
+          if (_bindingUsable && !_showBindTab)
+            IconButton(
+              tooltip: '更换设备',
+              icon: const Icon(Icons.link),
+              onPressed: _requestRebind,
+            ),
+        ],
         bottom: TabBar(
           controller: _tabController,
-          tabs: [for (final label in _tabs) Tab(text: label)],
+          tabs: [for (final tab in _visibleTabs) Tab(text: _tabLabel(tab))],
         ),
       ),
       body: Align(
@@ -215,14 +323,17 @@ class _LinspirerPageState extends State<LinspirerPage>
   }
 
   /// 不用 TabBarView：它的 PageView 会吃掉桌面滚轮（滚轮变成切 tab），
-  /// 这里按 index 直接换内容，滚轮只作用于内容里的 ListView。
+  /// 这里按 tab 直接换内容，滚轮只作用于内容里的 ListView。
   Widget _buildCurrent() {
-    switch (_tabIndex) {
-      case 1:
+    if (!_bindingReady) {
+      return const LoadingView(text: '正在读取绑定信息…');
+    }
+    switch (_tab) {
+      case _LinspirerTab.apps:
         return _buildApps();
-      case 2:
+      case _LinspirerTab.password:
         return _buildPassword();
-      default:
+      case _LinspirerTab.bind:
         return _buildBind();
     }
   }
@@ -283,10 +394,7 @@ class _LinspirerPageState extends State<LinspirerPage>
         ),
         if (_boundSwdid.isNotEmpty) ...[
           const SizedBox(height: 8),
-          TextButton(
-            onPressed: () => setState(() => _editingBinding = false),
-            child: const Text('取消更换'),
-          ),
+          TextButton(onPressed: _cancelRebind, child: const Text('取消更换')),
         ],
       ],
     );
@@ -303,10 +411,21 @@ class _LinspirerPageState extends State<LinspirerPage>
       return EmptyView(
         icon: Icons.apps_outlined,
         text: '暂无应用',
-        action: OutlinedButton.icon(
-          onPressed: _loadApps,
-          icon: const Icon(Icons.refresh),
-          label: const Text('刷新'),
+        action: Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _loadApps,
+              icon: const Icon(Icons.refresh),
+              label: const Text('刷新'),
+            ),
+            TextButton.icon(
+              onPressed: _requestRebind,
+              icon: const Icon(Icons.link),
+              label: const Text('更换设备'),
+            ),
+          ],
         ),
       );
     }
@@ -665,3 +784,6 @@ class _AppDetailDialogState extends State<_AppDetailDialog> {
     );
   }
 }
+
+/// 领创页的三个 tab；「绑定」在验证通过后会隐藏。
+enum _LinspirerTab { bind, apps, password }

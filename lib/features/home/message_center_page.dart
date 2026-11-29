@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -7,6 +9,7 @@ import '../../data/api/column_api.dart';
 import '../../data/models/column.dart';
 import '../../shared/widgets/common.dart';
 import '../study/column_message_list.dart';
+import 'message_unread_store.dart';
 
 /// 消息中心：公告 + 专栏消息 两种。
 class MessageCenterPage extends StatefulWidget {
@@ -26,6 +29,8 @@ class _MessageCenterPageState extends State<MessageCenterPage>
   void initState() {
     super.initState();
     _tabController = TabController(length: _tabs.length, vsync: this);
+    // 进入消息中心时校正主页「消息」角标。
+    unawaited(MessageUnreadStore.instance.refresh());
   }
 
   @override
@@ -47,10 +52,7 @@ class _MessageCenterPageState extends State<MessageCenterPage>
       ),
       body: TabBarView(
         controller: _tabController,
-        children: const [
-          _AnnouncementList(),
-          ColumnMessageList(),
-        ],
+        children: const [_AnnouncementList(), ColumnMessageList()],
       ),
     );
   }
@@ -124,8 +126,10 @@ class _AnnouncementListState extends State<_AnnouncementList> {
     if (_loading || _loadingMore || !_hasMore) return;
     setState(() => _loadingMore = true);
     try {
-      final result =
-          await ColumnApi.getMyMessageList(type: 3, skipCount: _items.length);
+      final result = await ColumnApi.getMyMessageList(
+        type: 3,
+        skipCount: _items.length,
+      );
       if (!mounted) return;
       setState(() {
         _items.addAll(result.items);
@@ -194,12 +198,17 @@ class _AnnouncementListState extends State<_AnnouncementList> {
               ].join(' · '),
             ),
             trailing: const Icon(Icons.chevron_right, size: 18),
-            onTap: () => context.push(
-              '/announcement'
-              '?noticeId=${message.pageId}'
-              '&messageId=${Uri.encodeComponent(message.id)}'
-              '&title=${Uri.encodeComponent(message.title)}',
-            ),
+            onTap: () {
+              if (!message.isRead) {
+                MessageUnreadStore.instance.markAnnouncementRead();
+              }
+              context.push(
+                '/announcement'
+                '?noticeId=${message.pageId}'
+                '&messageId=${Uri.encodeComponent(message.id)}'
+                '&title=${Uri.encodeComponent(message.title)}',
+              );
+            },
           );
         },
       ),

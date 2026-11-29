@@ -10,15 +10,24 @@ import '../config/app_config.dart';
 class ZyAes {
   ZyAes._();
 
-  static enc.Encrypter _encrypter() {
-    final key = enc.Key(utf8.encode(generateZyAesKey()));
-    return enc.Encrypter(enc.AES(key, mode: enc.AESMode.ecb, padding: 'PKCS7'));
-  }
-
   static final enc.IV _iv = enc.IV.fromLength(16);
 
-  static String encrypt(String data) {
-    return _encrypter().encrypt(data, iv: _iv).base64;
+  static enc.Encrypter _encrypterForKey(String key) {
+    final bytes = utf8.encode(key);
+    if (bytes.length != 16 && bytes.length != 24 && bytes.length != 32) {
+      throw ArgumentError.value(key, 'key', 'AES 密钥必须是 16/24/32 字节');
+    }
+    return enc.Encrypter(
+      enc.AES(enc.Key(bytes), mode: enc.AESMode.ecb, padding: 'PKCS7'),
+    );
+  }
+
+  static String encrypt(String data) =>
+      encryptWithKey(data, generateZyAesKey());
+
+  /// 用指定密钥加密，供按日期调试历史密文使用。
+  static String encryptWithKey(String data, String key) {
+    return _encrypterForKey(key).encrypt(data, iv: _iv).base64;
   }
 
   static String decrypt(String? cipherBase64) {
@@ -26,10 +35,19 @@ class ZyAes {
     final text = cipherBase64.trim();
     if (text.isEmpty) return '';
     try {
-      return _encrypter().decrypt(enc.Encrypted.fromBase64(text), iv: _iv);
+      return decryptWithKey(text, generateZyAesKey());
     } catch (_) {
       return '';
     }
+  }
+
+  /// 用指定密钥解密；密钥或密文不匹配时抛出异常（区别于 [decrypt] 的静默失败）。
+  static String decryptWithKey(String cipherBase64, String key) {
+    final text = cipherBase64.trim();
+    if (text.isEmpty) throw const FormatException('密文为空');
+    return _encrypterForKey(
+      key,
+    ).decrypt(enc.Encrypted.fromBase64(text), iv: _iv);
   }
 
   /// 解密后再按 JSON 解析（云笔记接口固定格式）

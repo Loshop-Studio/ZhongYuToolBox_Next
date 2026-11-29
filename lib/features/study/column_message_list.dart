@@ -7,6 +7,7 @@ import '../../data/api/column_api.dart';
 import '../../data/models/column.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/user_avatar.dart';
+import '../home/message_unread_store.dart';
 
 /// 专栏消息列表（复刻 StudyPage 的「我的消息」tab）。
 /// 点击后标记已读并跳转到对应专栏文章。
@@ -23,7 +24,7 @@ class ColumnMessageList extends StatefulWidget {
 class _ColumnMessageListState extends State<ColumnMessageList> {
   final ScrollController _controller = ScrollController();
 
-  List<AppMessage> _messages = <AppMessage>[];
+  final List<AppMessage> _messages = <AppMessage>[];
   bool _loading = true;
   bool _loadingMore = false;
   bool _hasMore = true;
@@ -80,7 +81,9 @@ class _ColumnMessageListState extends State<ColumnMessageList> {
     if (_loading || _loadingMore || !_hasMore) return;
     setState(() => _loadingMore = true);
     try {
-      final result = await ColumnApi.getMyMessageList(skipCount: _messages.length);
+      final result = await ColumnApi.getMyMessageList(
+        skipCount: _messages.length,
+      );
       if (!mounted) return;
       setState(() {
         _messages.addAll(result.items);
@@ -102,14 +105,16 @@ class _ColumnMessageListState extends State<ColumnMessageList> {
     if (_messages.isEmpty) {
       return const EmptyView(icon: Icons.notifications_none, text: '还没有消息');
     }
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
     return RefreshIndicator(
       onRefresh: _reload,
       child: ListView.separated(
         controller: _controller,
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         itemCount: _messages.length + (_loadingMore ? 1 : 0),
-        separatorBuilder: (_, __) => const Divider(height: 1),
+        separatorBuilder: (_, _) => const SizedBox(height: 8),
         itemBuilder: (context, index) {
           if (index >= _messages.length) {
             return const Padding(
@@ -124,42 +129,78 @@ class _ColumnMessageListState extends State<ColumnMessageList> {
             );
           }
           final message = _messages[index];
-          return ListTile(
-            leading: Badge(
-              isLabelVisible: !message.isRead,
-              child: UserAvatar(
-                name: message.senderName,
-                photo: message.senderPhoto,
-                radius: 18,
-              ),
-            ),
-            title: Text(
-              message.title.isEmpty ? '（无标题）' : message.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: message.isRead ? FontWeight.w400 : FontWeight.w600,
-              ),
-            ),
-            subtitle: Text(
-              [
-                if (message.senderName.isNotEmpty) message.senderName,
-                formatDateTime(message.creationTime),
-              ].join(' · '),
-            ),
-            trailing: const Icon(Icons.chevron_right, size: 18),
-            onTap: () async {
-              if (message.pageId > 0) {
-                if (!message.isRead) {
-                  ColumnApi.setMessageRead(message.id).catchError((_) {});
+          return Material(
+            color: scheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(16),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () async {
+                if (message.pageId > 0) {
+                  if (!message.isRead) {
+                    ColumnApi.setMessageRead(message.id)
+                        .then(
+                          (_) => MessageUnreadStore.instance.markColumnRead(),
+                        )
+                        .catchError((_) {});
+                  }
+                  if (!mounted) return;
+                  context.push('/article/${message.pageId}');
+                } else {
+                  showToast(context, '该消息没有可跳转的文章');
                 }
-                if (!mounted) return;
-                context.push('/article/${message.pageId}');
-              } else {
-                showToast(context, '该消息没有可跳转的文章');
-              }
-            },
+              },
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                child: Row(
+                  children: [
+                    Badge(
+                      isLabelVisible: !message.isRead,
+                      child: UserAvatar(
+                        name: message.senderName,
+                        photo: message.senderPhoto,
+                        radius: 18,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            message.title.isEmpty ? '（无标题）' : message.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.bodyMedium?.copyWith(
+                              fontWeight: message.isRead
+                                  ? FontWeight.w400
+                                  : FontWeight.w600,
+                              height: 1.35,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            [
+                              if (message.senderName.isNotEmpty)
+                                message.senderName,
+                              formatDateTime(message.creationTime),
+                            ].join(' · '),
+                            style: textTheme.labelSmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      Icons.chevron_right,
+                      size: 18,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ],
+                ),
+              ),
+            ),
           );
         },
       ),

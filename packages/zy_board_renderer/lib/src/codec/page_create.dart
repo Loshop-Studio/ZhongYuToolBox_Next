@@ -22,6 +22,10 @@ extension BlackboardArtworkCreation on BlackboardPage {
     String content = '',
     String imageName = '',
     Uint8List? imageBytes,
+    bool isPlay = false,
+    int delayTime = 0,
+    int duration = 0,
+    double rotation = 0,
   }) {
     if (!supportsArtworkEditing) throw StateError('需要第 6 版 Blackboard 页面');
     if (area.isEmpty ||
@@ -161,13 +165,26 @@ extension BlackboardArtworkCreation on BlackboardPage {
       commandInfo: [
         cmd.CommandSource_CommandInfo(
           commandEnum: ce.CommandEnum.ACTION_GRAPH_ADD,
-          isPlay: false,
+          isPlay: isPlay,
+          delayTime: Int64(delayTime),
+          duration: Int64(duration),
           data: add.writeToBuffer(),
         ),
+        if (rotation != 0)
+          cmd.CommandSource_CommandInfo(
+            commandEnum: ce.CommandEnum.ACTION_GRAPH_MATRIX,
+            isPlay: isPlay,
+            data: _applyArtworkMatrix(
+              graph,
+              root,
+              refs,
+              _rotationMatrix(area, rotation),
+            ).writeToBuffer(),
+          ),
         if (area.topLeft != Offset.zero)
           cmd.CommandSource_CommandInfo(
             commandEnum: ce.CommandEnum.ACTION_GRAPH_MATRIX,
-            isPlay: false,
+            isPlay: isPlay,
             data: _translateArtwork(
               graph,
               root,
@@ -184,4 +201,19 @@ extension BlackboardArtworkCreation on BlackboardPage {
     refresh();
     return id;
   }
+}
+
+mat.Matrix _rotationMatrix(Rect area, double radians) {
+  final center = area.center;
+  final cos = math.cos(radians);
+  final sin = math.sin(radians);
+  return mat.Matrix(
+    scaleX: cos,
+    skewX: -sin,
+    transX: center.dx - cos * center.dx + sin * center.dy,
+    skewY: sin,
+    scaleY: cos,
+    transY: center.dy - sin * center.dx - cos * center.dy,
+    perSp2: 1,
+  );
 }

@@ -9,6 +9,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/plugins/plugin_manager.dart';
 import '../../core/plugins/plugin_models.dart';
 import '../../core/plugins/plugin_source_models.dart';
+import '../../core/theme/app_motion.dart';
 import '../../shared/widgets/common.dart';
 
 class PluginManagerPage extends StatefulWidget {
@@ -762,7 +763,8 @@ class _PluginTileState extends State<_PluginTile> {
                   tooltip: _expanded ? '收起插件详情' : '展开插件详情',
                   icon: AnimatedRotation(
                     turns: _expanded ? 0.5 : 0,
-                    duration: const Duration(milliseconds: 200),
+                    duration: AppMotion.spatialDefaultDuration,
+                    curve: AppMotion.spatialDefaultOvershootCurve,
                     child: const Icon(Icons.expand_more),
                   ),
                 ),
@@ -771,8 +773,8 @@ class _PluginTileState extends State<_PluginTile> {
           ),
         ),
         AnimatedSize(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeInOut,
+          duration: AppMotion.spatialDefaultDuration,
+          curve: AppMotion.spatialDefaultCurve,
           child: _expanded
               ? Column(
                   mainAxisSize: MainAxisSize.min,

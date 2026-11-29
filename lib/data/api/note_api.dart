@@ -255,12 +255,12 @@ class NoteApi {
   /// 笔记页资源
   ///
   /// 本地缓存按“先能用、后精确”的两段式同步：
-  /// 1. 先下载每页的 `screenshot.png` 与 `snapshot.bin`，下载完立即回调并返回，
-  ///    预览页先用本地截图显示；
+  /// 1. 先下载每页的 `screenshot.png` 与 `snapshot.bin`，完成后回调一次并返回，
+  ///    预览页此时用本地截图显示；
   /// 2. 其余资源（`page_mdb/data.mdb`、`lock.mdb`、`res/image/*`）在后台继续下载，
-  ///    每完成一个文件回调一次，下载完后页面自动切换到矢量渲染。
+  ///    全部完成后再次回调，页面自动切换到矢量渲染。
   ///
-  /// [onSynced] 可能被多次调用，调用方需要自行防抖。
+  /// [onSynced] 会在两个阶段各回调一次；[syncLocal] 为 false 时只取远程清单。
   static Future<List<NoteResource>> getResources(
     String fileId, {
     void Function()? onSynced,
@@ -271,40 +271,45 @@ class NoteApi {
       '$_base/CloudNotes/api/Resources/GetByFileId?$param',
     );
     final decoded = _decode(data);
-    debugPrint(
-      '[NoteApi.getResources] fileId=$fileId 解密结果:\n'
-      '${const JsonEncoder.withIndent('  ').convert(decoded)}',
-    );
+    // debugPrint(
+    //   '[NoteApi.getResources] fileId=$fileId 解密结果:\n'
+    //   '${const JsonEncoder.withIndent('  ').convert(decoded)}',
+    // );
     final list = decoded['resourceList'];
-    debugPrint(
-      '[NoteApi.getResources] fileId=$fileId reslist:\n'
-      '${const JsonEncoder.withIndent('  ').convert(list)}',
-    );
+    // debugPrint(
+    //   '[NoteApi.getResources] fileId=$fileId reslist:\n'
+    //   '${const JsonEncoder.withIndent('  ').convert(list)}',
+    // );
     if (list is! List) return <NoteResource>[];
     final resources = list
         .whereType<Map>()
         .map((e) => NoteResource.fromJson(Map<String, dynamic>.from(e)))
         .toList();
     if (syncLocal) {
-      await _syncResources(resources, fileId: fileId, onSynced: onSynced);
+      await syncLocalResources(resources, fileId: fileId, onSynced: onSynced);
     }
     return resources;
   }
 
-  /// Serializes local cache writes so concurrent notes cannot interleave\r
-  /// downloads or hash database writes.\r
-  static Future<void> _syncTail = Future<void>.value();\r
-\r
-  static Future<T> _runLocked<T>(Future<T> Function() action) {\r
-    final result = _syncTail.then((_) => action());\r
-    _syncTail = result.then<void>((_) {}, onError: (Object _) {});\r
-    return result;\r
-  }\r
-\r
-  static Future<void> _syncResources(\r
+  /// Serializes local cache writes so concurrent notes cannot interleave
+  /// downloads or hash database writes.
+  static Future<void> _syncTail = Future<void>.value();
+
+  static Future<T> _runLocked<T>(Future<T> Function() action) {
+    final result = _syncTail.then((_) => action());
+    _syncTail = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  /// 同步笔记的本地缓存。
+  ///
+  /// [waitForAll] 为 false 时只等截图/快照（第一段），其余资源在后台继续下载；
+  /// 为 true 时会等到全部资源下载完，供矢量 PDF 导出使用。
+  static Future<void> syncLocalResources(
     List<NoteResource> resources, {
     required String fileId,
     void Function()? onSynced,
+    bool waitForAll = false,
   }) async {
     final root = await AppFileStore.instance.directory();
     final noteRoot = Directory('${root.path}${Platform.pathSeparator}note');
@@ -316,70 +321,107 @@ class NoteApi {
     final ordered = sortNoteResourcesForSync(resources);
     final preview = ordered.where((e) => noteResourceSyncPriority(e) <= 1);
     final rest = ordered.where((e) => noteResourceSyncPriority(e) > 1).toList();
-    await _downloadBatch(preview, filesRoot, onSynced: onSynced);
-    await _writeLocalResourceIndex(filesRoot, resources, fileId: fileId);
+    await _downloadBatch(preview, filesRoot);
+    await _runLocked(
+      () => _writeLocalResourceIndex(filesRoot, resources, fileId: fileId),
+    );
     onSynced?.call();
     if (rest.isEmpty) return;
-    unawaited(() async {
+
+    Future<void> downloadRest() async {
       try {
-        await _downloadBatch(rest, filesRoot, onSynced: onSynced);
-        await _writeLocalResourceIndex(filesRoot, resources, fileId: fileId);
-        onSynced?.call();
+        await _downloadBatch(rest, filesRoot);
+        await _runLocked(
+          () => _writeLocalResourceIndex(filesRoot, resources, fileId: fileId),
+        );
       } catch (error) {
-        debugPrint('[NoteApi._syncResources] background sync failed: $error');
+        debugPrint(
+          '[NoteApi.syncLocalResources] background sync failed: $error',
+        );
+      } finally {
+        onSynced?.call();
       }
-    }());
+    }
+
+    if (waitForAll) {
+      await downloadRest();
+    } else {
+      unawaited(downloadRest());
+    }
   }
 
-  /// 下载一批资源；[onSynced] 在每个文件下载完成后回调。
+  /// 下载一批资源，失败的文件会跳过。
+  ///
+  /// 网络下载在锁外进行，只有哈希索引的读写走 [_runLocked]，
+  /// 这样不同笔记的下载可以并行，又不会写坏 SQLite。
   static Future<void> _downloadBatch(
     Iterable<NoteResource> resources,
-    Directory filesRoot, {
-    void Function()? onSynced,
-  }) async {
+    Directory filesRoot,
+  ) async {
     final noteRoot = filesRoot.parent;
     final hashFile = File('${noteRoot.path}${Platform.pathSeparator}hashDb.db');
+    for (final resource in resources) {
+      if (resource.id.isEmpty || resource.ossImageUrl.isEmpty) continue;
+      final relative = resource.id.replaceFirst(RegExp(r'^[/\\]+'), '');
+      final target = File(
+        '${filesRoot.path}${Platform.pathSeparator}${relative.replaceAll('/', Platform.pathSeparator)}',
+      );
+      final cached = await _runLocked(
+        () => _isCached(hashFile, resource, target),
+      );
+      if (cached) continue;
+      try {
+        await target.parent.create(recursive: true);
+        await Dio().download(resource.ossImageUrl, target.path);
+        await _runLocked(() => _storeHash(hashFile, resource));
+      } catch (error) {
+        debugPrint(
+          '[NoteApi._downloadBatch] download failed: ${resource.ossImageUrl} $error',
+        );
+      }
+    }
+  }
+
+  static Future<bool> _isCached(
+    File hashFile,
+    NoteResource resource,
+    File target,
+  ) async {
     final db = sqlite3.open(hashFile.path);
+    try {
+      _ensureHashTable(db);
+      final rows = db.select(
+        'SELECT md5 FROM resource_hashes WHERE resource_id = ?',
+        [resource.id],
+      );
+      if (rows.isEmpty || rows.first['md5'] != resource.md5) return false;
+      return target.existsSync();
+    } finally {
+      db.close();
+    }
+  }
+
+  static Future<void> _storeHash(File hashFile, NoteResource resource) async {
+    final db = sqlite3.open(hashFile.path);
+    try {
+      _ensureHashTable(db);
+      db.execute(
+        '''INSERT INTO resource_hashes(resource_id, md5) VALUES (?, ?)
+           ON CONFLICT(resource_id) DO UPDATE SET md5 = excluded.md5''',
+        [resource.id, resource.md5],
+      );
+    } finally {
+      db.close();
+    }
+  }
+
+  static void _ensureHashTable(Database db) {
     db.execute('''
       CREATE TABLE IF NOT EXISTS resource_hashes (
         resource_id TEXT PRIMARY KEY,
         md5 TEXT NOT NULL
       )
     ''');
-    try {
-      for (final resource in resources) {
-        if (resource.id.isEmpty || resource.ossImageUrl.isEmpty) continue;
-        final relative = resource.id.replaceFirst(RegExp(r'^[/\\]+'), '');
-        final target = File(
-          '${filesRoot.path}${Platform.pathSeparator}${relative.replaceAll('/', Platform.pathSeparator)}',
-        );
-        final rows = db.select(
-          'SELECT md5 FROM resource_hashes WHERE resource_id = ?',
-          [resource.id],
-        );
-        if (rows.isNotEmpty &&
-            rows.first['md5'] == resource.md5 &&
-            await target.exists()) {
-          continue;
-        }
-        try {
-          await target.parent.create(recursive: true);
-          await Dio().download(resource.ossImageUrl, target.path);
-          db.execute(
-            '''INSERT INTO resource_hashes(resource_id, md5) VALUES (?, ?)
-               ON CONFLICT(resource_id) DO UPDATE SET md5 = excluded.md5''',
-            [resource.id, resource.md5],
-          );
-          onSynced?.call();
-        } catch (error) {
-          debugPrint(
-            '[NoteApi._downloadBatch] download failed: ${resource.ossImageUrl} $error',
-          );
-        }
-      }
-    } finally {
-      db.close();
-    }
   }
 
   static Future<void> _writeLocalResourceIndex(

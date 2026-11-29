@@ -5,10 +5,12 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import '../../core/mcp/mcp_webview_registry.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/plugins/plugin_models.dart';
 import '../../core/util/urls.dart';
 import '../../core/web/app_webview_environment.dart';
+import '../../core/web/image_preview_bridge.dart';
 import '../../core/web/js_bridge.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/plugin_actions.dart';
@@ -182,15 +184,27 @@ class _WebViewerPageState extends State<WebViewerPage> {
           source: jsToJavaBridgeScript,
           injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
         ),
+        UserScript(
+          source: imagePreviewScript,
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+        ),
       ]),
       onWebViewCreated: (controller) {
         registerAttachmentHandlers(controller, context, 'WebViewerPage');
+        registerImagePreviewHandler(controller, context, tag: 'WebViewerPage');
+        McpWebViewRegistry.instance.attach(
+          controller,
+          kind: 'web',
+          title: widget.name.isEmpty ? '网页' : widget.name,
+          url: _displayUrl,
+        );
       },
       onConsoleMessage: (controller, message) {
         if (!message.message.contains('JsToJava')) return;
         debugPrint('[WebViewerPage][js] ${message.message}');
       },
       onLoadStop: (controller, url) {
+        McpWebViewRegistry.instance.markLoaded(controller, url: url);
         if (!mounted) return;
         setState(() => _error = null);
       },

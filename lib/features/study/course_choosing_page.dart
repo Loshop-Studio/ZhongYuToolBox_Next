@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/mcp/mcp_webview_registry.dart';
 import '../../core/storage/session_manager.dart';
 import '../../core/web/app_webview_environment.dart';
 import '../../core/web/js_bridge.dart';
@@ -119,8 +120,15 @@ class _CourseChoosingPageState extends State<CourseChoosingPage> {
       onWebViewCreated: (controller) {
         _controller = controller;
         registerAttachmentHandlers(controller, context, 'CourseChoosing');
+        McpWebViewRegistry.instance.attach(
+          controller,
+          kind: 'course-choosing',
+          title: '选课',
+          url: _entryUrl,
+        );
       },
       onLoadStop: (controller, url) async {
+        McpWebViewRegistry.instance.markLoaded(controller, url: url);
         final canGoBack = await controller.canGoBack();
         if (!mounted) return;
         setState(() {

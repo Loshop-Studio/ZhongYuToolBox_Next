@@ -1,20 +1,26 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../core/network/api_exception.dart';
+import '../../core/plugins/plugin_manager.dart';
 import '../../core/plugins/plugin_models.dart';
 import '../../core/responsive/breakpoints.dart';
 import '../../core/storage/image_cache_manager.dart';
 import '../../core/util/formatters.dart';
 import '../../core/util/urls.dart';
+import '../../core/watermark/watermark_service.dart';
 import '../../data/api/oss_api.dart';
 import '../../data/api/picture_api.dart';
 import '../../data/models/picture.dart';
 import '../../shared/widgets/app_actions.dart';
 import '../../shared/widgets/common.dart';
+import '../../shared/widgets/fab_menu.dart';
+import '../../shared/widgets/image_preview.dart';
 import '../../shared/widgets/plugin_actions.dart';
 import 'picture_detail_page.dart';
 
@@ -123,7 +129,7 @@ class GalleryTabState extends State<GalleryTab>
             icon: Icons.photo_library_outlined,
             text: widget.recycle ? '回收站是空的' : '图库里还没有图片',
           ),
-          if (!widget.recycle) _buildUploadButton(),
+          if (!widget.recycle) _buildFabMenu(),
         ],
       );
     }
@@ -162,43 +168,57 @@ class GalleryTabState extends State<GalleryTab>
               return _GalleryTile(
                 item: item,
                 recycle: widget.recycle,
-                onTap: () => _openViewer(index),
-                onMore: (position) => _showActions(item, anchor: position),
+                onTap: () => showImagePreview(
+                  context,
+                  url: item.picture,
+                  name: item.name,
+                ),
+                onMore: (position) =>
+                    _showActions(item, index: index, anchor: position),
               );
             },
           ),
         ),
-        if (!widget.recycle) _buildUploadButton(),
+        if (!widget.recycle) _buildFabMenu(),
       ],
     );
   }
 
-  Widget _buildUploadButton() {
-    return Positioned(
-      right: 16,
-      bottom: 16,
-      child: FloatingActionButton(
-        onPressed: _uploading
-            ? null
-            : () => showNativeAndPluginActions(
-                context,
-                posId: PluginPositions.galleryAdd,
-                pageContext: {
-                  'posId': PluginPositions.galleryAdd,
-                  'recycle': widget.recycle,
-                  'pictureCount': _items.length,
-                },
-                nativeLabel: '上传图片',
-                nativeIcon: Icons.add_photo_alternate_outlined,
-                onNative: _upload,
+  Widget _buildFabMenu() {
+    return Positioned.fill(
+      child: ListenableBuilder(
+        listenable: PluginManager.instance,
+        builder: (context, _) {
+          final actions = PluginManager.instance.actionsFor(
+            PluginPositions.galleryAdd,
+          );
+          final pageContext = {
+            'posId': PluginPositions.galleryAdd,
+            'recycle': widget.recycle,
+            'pictureCount': _items.length,
+          };
+          return FabMenu(
+            tooltip: '图库操作',
+            heroTag: widget.recycle
+                ? 'gallery-recycle-menu'
+                : 'gallery-add-menu',
+            items: [
+              FabMenuItem(
+                label: '上传图片',
+                icon: Icons.add_photo_alternate_outlined,
+                enabled: !_uploading,
+                onSelected: _chooseUploadSource,
               ),
-        tooltip: '上传图片',
-        child: _uploading
-            ? const SizedBox.square(
-                dimension: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.add_photo_alternate_outlined),
+              for (final action in actions)
+                FabMenuItem(
+                  label: action.action.label,
+                  icon: pluginIcon(action.action.icon),
+                  onSelected: () =>
+                      openPluginAction(context, action, pageContext),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -211,7 +231,61 @@ class GalleryTabState extends State<GalleryTab>
     );
   }
 
-  /// 上传图片（复刻 PictureView.beforeUpload：OSS note_v2 → nonce 取 URL 倒数第二段）
+  Future<void> _chooseUploadSource() async {
+    // 桌面端和其它桌面界面一致：直接打开文件选择，不弹移动端底部抽屉。
+    if (context.isDesktopLayout) {
+      await _upload();
+      return;
+    }
+    final source = await showModalBottomSheet<_GalleryUploadSource>(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('从相册选择'),
+              onTap: () =>
+                  Navigator.of(sheetContext).pop(_GalleryUploadSource.gallery),
+            ),
+            if (Platform.isAndroid || Platform.isIOS)
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: const Text('拍照'),
+                onTap: () =>
+                    Navigator.of(sheetContext).pop(_GalleryUploadSource.camera),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    if (source == _GalleryUploadSource.camera) {
+      await _capture();
+    } else {
+      await _upload();
+    }
+  }
+
+  Future<void> _capture() async {
+    if (_uploading) return;
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.camera,
+      imageQuality: 88,
+      maxWidth: 2000,
+    );
+    if (picked == null) return;
+    final bytes = await picked.readAsBytes();
+    if (bytes.isEmpty) return;
+    await _uploadBatch([
+      (bytes: bytes, name: picked.name.isEmpty ? 'gallery.jpg' : picked.name),
+    ]);
+  }
+
+  /// 从相册/文件选择上传（复刻 PictureView.beforeUpload）。
   Future<void> _upload() async {
     if (_uploading) return;
     final picked = await FilePicker.platform.pickFiles(
@@ -220,51 +294,111 @@ class GalleryTabState extends State<GalleryTab>
       withData: true,
     );
     if (picked == null || picked.files.isEmpty) return;
+    final files = <({Uint8List bytes, String name})>[];
+    for (final file in picked.files) {
+      var bytes = file.bytes;
+      if (bytes == null && file.path != null) {
+        bytes = await File(file.path!).readAsBytes();
+      }
+      if (bytes == null || bytes.isEmpty) continue;
+      files.add((bytes: bytes, name: file.name));
+    }
+    await _uploadBatch(files);
+  }
+
+  Future<void> _uploadBatch(
+    List<({Uint8List bytes, String name})> files,
+  ) async {
+    if (files.isEmpty) {
+      showToast(context, '没有可上传的图片');
+      return;
+    }
     setState(() => _uploading = true);
+    showDialog<void>(
+      context: context,
+      useRootNavigator: true,
+      barrierDismissible: false,
+      builder: (_) => const PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(
+            children: [
+              SizedBox.square(
+                dimension: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              SizedBox(width: 16),
+              Expanded(child: Text('正在上传图片…')),
+            ],
+          ),
+        ),
+      ),
+    );
     var uploaded = 0;
     try {
-      for (final file in picked.files) {
-        final bytes = file.bytes;
-        if (bytes == null || bytes.isEmpty) continue;
-        final userId = await OssApi.fetchUserId();
-        final url = await OssApi.uploadBytes(
-          bytes: Uint8List.fromList(bytes),
-          fileName: file.name,
-          userId: userId,
-          fc: 'note_v2',
-          mime: 'image/${_extOf(file.name)}',
-        );
-        final segments = Uri.parse(url).pathSegments;
-        final nonce = segments.length >= 2 ? segments[segments.length - 2] : '';
-        final sizeText = formatFileSize(bytes.length);
-        await PictureApi.addPicture(url, nonce, sizeText);
+      for (final file in files) {
+        await _uploadOne(file.bytes, file.name);
         uploaded++;
       }
       if (!mounted) return;
-      showToast(context, uploaded > 0 ? '已上传 $uploaded 张' : '没有可上传的图片');
+      Navigator.of(context, rootNavigator: true).pop();
+      showToast(context, '已上传 $uploaded 张');
       await reload();
     } catch (e) {
       if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
       showToast(context, errorText(e));
     } finally {
       if (mounted) setState(() => _uploading = false);
     }
   }
 
-  String _extOf(String name) {
-    final lower = name.toLowerCase();
-    for (final ext in ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp']) {
-      if (lower.endsWith('.$ext')) return ext == 'jpg' ? 'jpeg' : ext;
-    }
-    return 'jpeg';
+  /// OSS note_v2 → 非空 nonce → 登记图库。
+  ///
+  /// 上传前先打隐藏水印（学校 + 用户 + 时间），格式随源图：PNG 保持 PNG，
+  /// 其余转 JPEG；动图与过小的图按原文件上传。
+  Future<void> _uploadOne(Uint8List bytes, String name) async {
+    final userId = await OssApi.fetchUserId();
+    final stamped = await WatermarkService.stampImage(
+      bytes,
+      fileName: name,
+      userId: userId,
+    );
+    final uploadName = _withExtension(name, stamped.extension);
+    final url = await OssApi.uploadBytes(
+      bytes: stamped.bytes,
+      fileName: uploadName,
+      userId: userId,
+      fc: 'note_v2',
+      mime: stamped.mime,
+    );
+    final segments = Uri.parse(url).pathSegments;
+    final nonce = segments.length >= 2 ? segments[segments.length - 2] : '';
+    await PictureApi.addPicture(
+      url,
+      nonce,
+      formatFileSize(stamped.bytes.length),
+    );
   }
 
-  Future<void> _showActions(PictureItem item, {Offset? anchor}) async {
+  /// 把文件名的扩展名换成水印输出的格式。
+  String _withExtension(String name, String extension) {
+    final dot = name.lastIndexOf('.');
+    final base = dot > 0 ? name.substring(0, dot) : name;
+    return '$base.$extension';
+  }
+
+  Future<void> _showActions(
+    PictureItem item, {
+    required int index,
+    Offset? anchor,
+  }) async {
     final action = await showAppActions(
       context,
       title: item.name.isEmpty ? '图片操作' : item.name,
       anchor: anchor,
       actions: [
+        AppAction(value: 'detail', label: '查看详情', icon: Icons.info_outline),
         AppAction(
           value: 'delete',
           label: widget.recycle ? '彻底删除' : '移入回收站',
@@ -275,7 +409,12 @@ class GalleryTabState extends State<GalleryTab>
         ),
       ],
     );
-    if (action != 'delete' || !mounted) return;
+    if (!mounted || action == null) return;
+    if (action == 'detail') {
+      _openViewer(index);
+      return;
+    }
+    if (action != 'delete') return;
     final ok = await confirmDialog(
       context,
       title: widget.recycle ? '彻底删除' : '移入回收站',
@@ -354,3 +493,5 @@ class _GalleryTile extends StatelessWidget {
     );
   }
 }
+
+enum _GalleryUploadSource { gallery, camera }

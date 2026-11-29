@@ -57,6 +57,7 @@ class ScreenshotNoteRenderer extends NoteBoardRenderer {
         ),
       );
     }
+    // 主页面图只用于查看/缩放，点击不再触发全屏图片预览。
     return InteractiveViewer(
       minScale: 0.8,
       maxScale: 4,

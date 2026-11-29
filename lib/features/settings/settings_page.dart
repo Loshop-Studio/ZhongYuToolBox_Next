@@ -5,11 +5,9 @@ import '../../core/config/app_config.dart';
 import '../../core/storage/image_cache_manager.dart';
 import '../../core/storage/local_store.dart';
 import '../../core/storage/session_manager.dart';
-import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_prefs.dart';
-import '../../data/models/account.dart';
+import '../../core/web/webview_prefs.dart';
 import '../../shared/widgets/common.dart';
-import '../auth/account_tile.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -20,8 +18,6 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  final SessionManager _session = SessionManager.instance;
-  String? _switchingId;
   bool _clearingImageCache = false;
 
   String get _mistakeBookVersion =>
@@ -69,19 +65,13 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
-    _session.addListener(_onChanged);
     ThemePrefs.instance.addListener(_onThemeChanged);
   }
 
   @override
   void dispose() {
-    _session.removeListener(_onChanged);
     ThemePrefs.instance.removeListener(_onThemeChanged);
     super.dispose();
-  }
-
-  void _onChanged() {
-    if (mounted) setState(() {});
   }
 
   void _onThemeChanged() {
@@ -178,26 +168,6 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Future<void> _switch(Account account) async {
-    if (_switchingId != null) return;
-    if (_session.currentAccount?.id == account.id && _session.isLoggedIn) {
-      showToast(context, '已经是当前账号');
-      return;
-    }
-    setState(() => _switchingId = account.id);
-    try {
-      final ok = await _session.autoLoginFor(account);
-      if (!mounted) return;
-      if (ok) {
-        context.go('/home');
-      } else {
-        showToast(context, _session.lastError ?? '登录失败，请检查账号密码');
-      }
-    } finally {
-      if (mounted) setState(() => _switchingId = null);
-    }
-  }
-
   Future<void> _clearImageCache() async {
     final confirmed = await confirmDialog(
       context,
@@ -220,8 +190,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final session = _session;
-    final accounts = session.accounts;
     return Scaffold(
       appBar: AppBar(
         leading: BackButton(onPressed: () => Navigator.of(context).maybePop()),
@@ -234,48 +202,44 @@ class _SettingsPageState extends State<SettingsPage> {
           child: ListView(
             padding: const EdgeInsets.symmetric(vertical: 8),
             children: [
-              ListTile(
-                leading: const Icon(Icons.people_outline),
-                title: const Text('账号'),
-                subtitle: const Text('点击切换账号，长按（桌面右键）删除'),
-                trailing: TextButton.icon(
-                  onPressed: () => context.push('/add-account'),
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('添加'),
-                ),
-              ),
-              if (accounts.isEmpty)
-                ListTile(
-                  leading: const Icon(Icons.person_outline),
-                  title: Text(session.displayName),
-                  subtitle: Text(
-                    '${session.schoolLabel} · 尚未添加账号',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: const Icon(Icons.chevron_right, size: 18),
-                  onTap: () => context.push('/login'),
-                )
-              else
-                for (final account in accounts)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: AccountTile(
-                      account: account,
-                      active:
-                          session.currentAccount?.id == account.id &&
-                          session.isLoggedIn,
-                      busy: _switchingId == account.id,
-                      onTap: () => _switch(account),
-                      onMore: (position) => showAccountActions(
-                        context,
-                        account,
-                        anchor: position,
-                      ),
+              ListenableBuilder(
+                listenable: SessionManager.instance,
+                builder: (context, _) {
+                  final account = SessionManager.instance.currentAccount;
+                  return ListTile(
+                    leading: const Icon(Icons.manage_accounts_outlined),
+                    title: const Text('账号管理'),
+                    subtitle: Text(
+                      account == null
+                          ? '添加、切换或退出账号'
+                          : '${account.schoolLabel} · ${account.userName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.push('/settings/accounts'),
+                  );
+                },
+              ),
               const Divider(),
               _buildThemeSection(),
+              const Divider(),
+              ListenableBuilder(
+                listenable: WebViewPrefs.instance,
+                builder: (context, _) {
+                  final prefs = WebViewPrefs.instance;
+                  return ListTile(
+                    leading: const Icon(Icons.open_in_browser),
+                    title: const Text('网页「浏览器打开」'),
+                    subtitle: Text(
+                      '在线专栏：${prefs.showArticleBrowser ? '显示' : '隐藏'}'
+                      ' · 优客畅学：${prefs.showLessonBrowser ? '显示' : '隐藏'}',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.push('/settings/webview'),
+                  );
+                },
+              ),
               const Divider(),
               ListTile(
                 leading: const Icon(Icons.menu_book_outlined),
@@ -341,27 +305,6 @@ class _SettingsPageState extends State<SettingsPage> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-              ),
-              const Divider(),
-              ListTile(
-                leading: const Icon(Icons.logout, color: AppColors.danger),
-                title: const Text(
-                  '退出登录',
-                  style: TextStyle(color: AppColors.danger),
-                ),
-                subtitle: const Text('账号仍会保留，可随时一键登录'),
-                onTap: () async {
-                  final ok = await confirmDialog(
-                    context,
-                    title: '退出登录',
-                    content: '退出后需要重新点击账号登录，账号信息会保留在本机。',
-                    confirmText: '退出',
-                    danger: true,
-                  );
-                  if (!ok) return;
-                  await SessionManager.instance.logout();
-                  if (context.mounted) context.go('/login');
-                },
               ),
             ],
           ),
