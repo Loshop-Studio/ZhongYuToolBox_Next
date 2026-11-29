@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       changelog:
-        description: Release notes (multiple lines are supported)
+        description: 'Release notes. This field is single-line: write \n where a line break goes (gh CLI can pass real newlines).'
         required: true
         type: string
 
@@ -38,7 +38,11 @@ jobs:
           const { execFileSync } = require('node:child_process');
 
           const version = process.env.RELEASE_VERSION.trim();
-          const notes = process.env.RELEASE_NOTES.trim();
+          // workflow_dispatch 的文本输入框是单行的，允许用 \n 表示换行；
+          // 用 gh CLI / API 传进来的真实换行原样保留。
+          const notes = process.env.RELEASE_NOTES.replace(/\\r\\n/g, '\n')
+            .replace(/\\n/g, '\n')
+            .trim();
           if (!/^\d+\.\d+\.\d+$/.test(version)) {
             throw new Error('Version must use MAJOR.MINOR.PATCH, for example 1.2.3');
           }
