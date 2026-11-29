@@ -693,44 +693,71 @@
     return await task;
   }
 
+  /// 每张图的状态：null = 未处理，'pending' = 排队/处理中，'done' = 已出结果。
+  /// 只把「进入视口附近」的图挂到 IntersectionObserver 上，保持懒解码。
+  function armImage(img) {
+    if (img.__zywState) return;
+    if (!img.src && !img.currentSrc) return;
+    if (img.__zywObserved) return;
+    img.__zywObserved = true;
+    visibility.observe(img);
+  }
+
   function enqueue(img) {
-    if (img.__zywQueued) return;
-    img.__zywQueued = true;
+    if (img.__zywState) return;
+    if (!img.src && !img.currentSrc) return;
+    img.__zywState = 'pending';
+    img.__zywTries = (img.__zywTries || 0) + 1;
+    const tries = img.__zywTries;
+
     queue.push(async () => {
-      if (!img.isConnected) return;
-      await waitForImage(img);
-      if (!img.isConnected) return;
-
-      const url = img.currentSrc || img.src;
-      const legacy = isLegacySite() ? legacyUuidFromUrl(url) : null;
-      const legacyResult = legacy ? { uuid: legacy, url: url } : null;
-
-      const width = img.naturalWidth || img.width;
-      const height = img.naturalHeight || img.height;
-      if (!width || !height) {
-        // 还没真正加载出来，等后续 src 变化或重扫再试。
-        img.__zywQueued = false;
-        return;
-      }
-      if (width < MIN_SIDE || height < MIN_SIDE || width * height > MAX_PIXELS) {
-        // 尺寸不够解码，但 URL 能证明来源，仍然标灰标。
-        if (legacyResult) markDetected(img, 'legacy', legacyResult);
-        return;
-      }
-      // 带 x-oss-process 的图先读原图：缩放会把 8x8 块网格打散，缩略图基本解不出来。
-      // 原图在公开 bucket 上可以直接取，一次请求换一次成功解码。
-      const originalUrl = originalUrlOf(url);
-      let found = originalUrl ? await decodeOriginal(originalUrl) : null;
-      if (!found) {
-        const pixels = await pixelsFromImageElement(img);
-        if (!pixels) {
-          if (legacyResult) markDetected(img, 'legacy', legacyResult);
+      try {
+        if (!img.isConnected) {
+          img.__zywState = null;
           return;
         }
-        found = ZYWM.decode(pixels.data, pixels.width, pixels.height);
+        await waitForImage(img);
+        if (!img.isConnected) {
+          img.__zywState = null;
+          return;
+        }
+
+        const url = img.currentSrc || img.src;
+        const legacy = isLegacySite() ? legacyUuidFromUrl(url) : null;
+        const legacyResult = legacy ? { uuid: legacy, url: url } : null;
+
+        const width = img.naturalWidth || img.width;
+        const height = img.naturalHeight || img.height;
+        if (!width || !height) {
+          // 还没真正加载出来：允许重试（最多 3 次），别卡死在 pending。
+          img.__zywState = tries >= 3 ? 'done' : null;
+          return;
+        }
+        if (width < MIN_SIDE || height < MIN_SIDE || width * height > MAX_PIXELS) {
+          // 尺寸不够解码，但 URL 能证明来源，仍然标灰标。
+          if (legacyResult) markDetected(img, 'legacy', legacyResult);
+          img.__zywState = 'done';
+          return;
+        }
+
+        // 带 x-oss-process 的图先读原图：缩放会把 8x8 块网格打散。
+        const originalUrl = originalUrlOf(url);
+        let found = originalUrl ? await decodeOriginal(originalUrl) : null;
+        if (!found) {
+          const pixels = await pixelsFromImageElement(img);
+          if (!pixels) {
+            if (legacyResult) markDetected(img, 'legacy', legacyResult);
+            img.__zywState = 'done';
+            return;
+          }
+          found = ZYWM.decode(pixels.data, pixels.width, pixels.height);
+        }
+        if (found) markDetected(img, 'ok', found);
+        else if (legacyResult) markDetected(img, 'legacy', legacyResult);
+        img.__zywState = 'done';
+      } catch (e) {
+        img.__zywState = tries >= 3 ? 'done' : null;
       }
-      if (found) markDetected(img, 'ok', found);
-      else if (legacyResult) markDetected(img, 'legacy', legacyResult);
     });
     pump();
   }
@@ -741,18 +768,12 @@
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
         visibility.unobserve(entry.target);
+        entry.target.__zywObserved = false;
         enqueue(entry.target);
       }
     },
     { rootMargin: '300px 0px' }
   );
-
-  function observeImage(img) {
-    if (img.__zywObserved) return;
-    if (!img.src && !img.currentSrc) return;
-    img.__zywObserved = true;
-    visibility.observe(img);
-  }
 
   function rescan() {
     originalBudget = 40;
@@ -764,31 +785,54 @@
     records.clear();
     document.querySelectorAll('img').forEach((img) => {
       img.__zywObserved = false;
-      img.__zywQueued = false;
-      observeImage(img);
+      img.__zywState = null;
+      img.__zywTries = 0;
+      armImage(img);
     });
   }
 
-  // 单页应用会随时插入图片，或者给懒加载换 src，这里都重新看一遍。
+  // 单页应用会随时插入图片、换 src、或者把图片从 display:none 里放出来，
+  // 这几种情况分别由「DOM 变更」「load 事件」「定时兜底扫描」兜住。
   const domObserver = new MutationObserver((mutations) => {
     for (const mutation of mutations) {
       if (mutation.type === 'childList') {
         mutation.addedNodes.forEach((node) => {
           if (!node || node.nodeType !== 1) return;
-          if (node.tagName === 'IMG') observeImage(node);
+          if (node.tagName === 'IMG') armImage(node);
           if (node.querySelectorAll) {
-            node.querySelectorAll('img').forEach(observeImage);
+            node.querySelectorAll('img').forEach(armImage);
           }
         });
       } else if (mutation.type === 'attributes' && mutation.target.tagName === 'IMG') {
         const img = mutation.target;
+        visibility.unobserve(img);
         img.__zywObserved = false;
-        img.__zywQueued = false;
+        img.__zywState = null;
+        img.__zywTries = 0;
         forget(img);
-        observeImage(img);
+        armImage(img);
       }
     }
   });
+
+  // 图片加载完成的瞬间是最可靠的触发点，懒加载、换源、延迟渲染都能覆盖。
+  document.addEventListener(
+    'load',
+    (event) => {
+      const target = event.target;
+      if (!target || target.tagName !== 'IMG') return;
+      visibility.unobserve(target);
+      target.__zywObserved = false;
+      if (!target.__zywState) armImage(target);
+    },
+    true
+  );
+
+  // 兜底：每 2.5 秒把「还没处理」的图重新挂回观察队列。
+  // 上一轮因为尺寸未知而放弃的图会在这里重试。
+  setInterval(() => {
+    document.querySelectorAll('img').forEach(armImage);
+  }, 2500);
 
   // 图片被移除后清掉残留角标。
   setInterval(() => {
@@ -805,9 +849,20 @@
   // 弹窗抢焦点时立刻复核，比等定时器快。
   document.addEventListener('focusin', schedulePlace, true);
 
+  /// 控制台排查用：看每张图当前处于什么状态。
+  function debug() {
+    return Array.from(document.querySelectorAll('img')).map((img) => ({
+      src: (img.currentSrc || img.src || '').slice(0, 140),
+      state: img.__zywState || (img.__zywObserved ? 'armed' : 'idle'),
+      tries: img.__zywTries || 0,
+      size: (img.naturalWidth || 0) + 'x' + (img.naturalHeight || 0),
+      connected: img.isConnected,
+    }));
+  }
+
   function boot() {
     document.documentElement.appendChild(host);
-    document.querySelectorAll('img').forEach(observeImage);
+    document.querySelectorAll('img').forEach(armImage);
     domObserver.observe(document.documentElement, {
       childList: true,
       subtree: true,
@@ -819,5 +874,5 @@
   boot();
 
   // 便于在控制台里调试：__zywWatermark.decode 可直接解一张图，rescan 重扫当前页。
-  window.__zywWatermark = { decode: ZYWM.decode, rescan: rescan };
+  window.__zywWatermark = { decode: ZYWM.decode, rescan: rescan, debug: debug };
 })();

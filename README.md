@@ -103,6 +103,7 @@ iOS 需在 macOS 上 `flutter build ios`。
 - 网阅联考：主页「网阅联考」→ `GET /api/dn/GetDnUrl?clientType=2`（`AppName: com.zykj.insight`、`AppVersion: 1`）换取东泥免登录地址 → 内置 WebView 打开官方移动端，支持刷新、页面后退、浏览器打开；入口地址带有效期，加载失败重试时重新取地址
 - 问卷调查：主页「问卷调查」→ 内置 WebView 打开学校网页端 `{webServer}/index.html?time=…&apiHost=…&apiToken=…&schoolCode=…#index/questionnaireQuery`（与旧版满意度 App 同一页面；`webServer` 缺失时按 `apiHost` 推导 `school` 域名，dev/test 走演示环境）。网页接口 401 时调 `window.JsToJava.refreshToken()`，原生侧按「refreshToken → 本地凭据重登」恢复登录态后带新 token 重载当前路由；支持刷新、页面后退，加载失败重试重新生成地址
 - 启动/加载画面：使用旧版优客畅学 `splash.9.png`（Android 原生启动图用九宫格；iOS 启动图、Windows 窗口底色和 Flutter 首屏使用同源无标记图）
+- Windows 托盘：关闭窗口默认隐藏到系统托盘而不退出程序，MCP / 下载 / 登录态继续运行；单击或双击托盘图标恢复窗口，右键菜单提供「显示主窗口 / 退出中育Toolbox」，首次隐藏会弹出提示；资源管理器重启后自动恢复托盘图标。
 - 其它：中育应用下载（`CheckUpdateAsync` + APK 完整性/包名校验 + SHA-256）、关于与检查更新、OSS 上传调试、云笔记 API 解密（粘贴 URL / 响应 JSON / 密文，按日期生成密钥并支持前后 7 天自动探测）
 
 ## 后续计划（需要额外决策）
@@ -123,3 +124,13 @@ iOS 需在 macOS 上 `flutter build ios`。
 ## MCP 接入
 
 - [MCP 服务使用说明、客户端配置与工具目录](docs/mcp.md)
+
+## 官网页面
+
+`site/` 是纯静态的下载页 + 更新日志（首屏 / 功能 / 下载 / 更新日志），版式参考
+[FlClash 官网](https://github.com/chen08209/FlClash)（GPL-3.0）并按 MD3E 配色改写，
+文案、安装包列表与版本数据都来自本仓库。发布数据由
+`node site/tools/build-data.mjs` 从 GitHub Releases 生成，发版后重跑一次即可。
+
+站点发布在本仓库的 `homepage` 分支；安装包同时发布到自建 Gitea
+（`LoshopStudio/ToolboxRelease`），下载链接指向那里。细节见 [site/README.md](site/README.md)。

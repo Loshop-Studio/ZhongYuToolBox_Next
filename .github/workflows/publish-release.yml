@@ -211,7 +211,7 @@ jobs:
           set -euo pipefail
           version=$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)
           tag="v${version}"
-          notes=$(node -e "const c=require('./assets/changelog.json').changelog; const e=c.find(x=>x.version==='${version}'); if(!e) process.exit(2); process.stdout.write(e.text)")
+          notes=$(node -e "const c=require('./assets/changelog.json').changelog; const v='${version}'; const e=c.find(x=>x.version===v); process.stdout.write(e?e.text:'中育Toolbox v'+v)")
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release edit "$tag" --title "$tag" --notes "$notes"
           else
@@ -219,3 +219,131 @@ jobs:
           fi
           gh release upload "$tag" dist/* --clobber
 
+
+  # 产物同步发布到自建 Gitea（下载页的链接指向这里）。
+  # 需要仓库 Secret：GITEA_TOKEN（Gitea 访问令牌，write:repository 权限）。
+  gitea:
+    runs-on: ubuntu-latest
+    needs:
+      - release
+    permissions:
+      contents: read
+    env:
+      GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+      GITEA_URL: https://git.loshop.com.cn
+      GITEA_REPO: LoshopStudio/ToolboxRelease
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Read version
+        id: meta
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+      - name: Create or update the Gitea release
+        if: env.GITEA_TOKEN != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          api="$GITEA_URL/api/v1/repos/$GITEA_REPO"
+          auth="Authorization: token $GITEA_TOKEN"
+          # 发布说明与 GitHub Release 保持一致
+          if ! gh release view "$TAG" --json body -q .body > notes.md 2>/dev/null; then
+            echo "中育Toolbox ${TAG#v}" > notes.md
+          fi
+          body=$(node -e 'const fs=require("fs");const notes=fs.readFileSync("notes.md","utf8");process.stdout.write(JSON.stringify({tag_name:process.env.TAG,name:process.env.TAG,body:notes,draft:false,prerelease:false}))')
+          code=$(curl -sS -o create.json -w '%{http_code}' -X POST -H "$auth" -H 'Content-Type: application/json' -d "$body" "$api/releases")
+          case "$code" in
+            201)
+              id=$(node -e 'process.stdout.write(String(require("./create.json").id))')
+              ;;
+            409)
+              id=$(curl -sS -H "$auth" "$api/releases/tags/$TAG" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).id)))')
+              curl -sS -o /dev/null -X PATCH -H "$auth" -H 'Content-Type: application/json' -d "$body" "$api/releases/$id"
+              ;;
+            *)
+              echo "::error::创建 Gitea Release 失败（HTTP $code）"
+              cat create.json
+              exit 1
+              ;;
+          esac
+          echo "release_id=$id" >> "$GITHUB_ENV"
+      - name: Upload assets to Gitea
+        if: env.GITEA_TOKEN != ''
+        run: |
+          set -euo pipefail
+          api="$GITEA_URL/api/v1/repos/$GITEA_REPO"
+          auth="Authorization: token $GITEA_TOKEN"
+          # Gitea 允许同名附件并存，重跑时先取已有附件名跳过。
+          existing=$(curl -sS -H "$auth" "$api/releases/$release_id/assets" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).map(a=>a.name).join("\n"))}catch{}})')
+          shopt -s nullglob
+          for f in dist/*; do
+            name=$(basename "$f")
+            if printf '%s\n' "$existing" | grep -Fxq "$name"; then
+              echo "exists   $name"
+              continue
+            fi
+            code=$(curl -sS -o asset.json -w '%{http_code}' -X POST -H "$auth" -F "attachment=@$f" "$api/releases/$release_id/assets?name=$name")
+            case "$code" in
+              201) echo "uploaded $name" ;;
+              409) echo "exists   $name" ;;
+              413)
+                echo "::error::Gitea 拒收 $name（HTTP 413）。调大 nginx 的 client_max_body_size，以及 Gitea app.ini 的 [server] UPLOAD_FILE_MAX_SIZE / [attachment] MAX_SIZE。"
+                exit 1
+                ;;
+              *)
+                echo "::error::上传 $name 失败（HTTP $code）"
+                cat asset.json
+                exit 1
+                ;;
+            esac
+          done
+
+  # 站点发布到本仓库的 homepage 分支（GitHub Pages 可从该分支直接提供）。
+  homepage:
+    runs-on: ubuntu-latest
+    needs:
+      - gitea
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Build site data
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)
+          tag="v$version"
+          for _ in $(seq 1 10); do
+            node site/tools/build-data.mjs
+            got=$(node -e "process.stdout.write(require('./site/release.json').tag)")
+            [ "$got" = "$tag" ] && break
+            sleep 15
+          done
+          [ "$got" = "$tag" ] || { echo "::error::站点数据仍是 $got，GitHub Releases 可能还没刷新"; exit 1; }
+      - name: Publish the site to the homepage branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)
+          work=$(mktemp -d)
+          cp site/index.html site/CHANGELOG.md site/release.json "$work"/
+          cp -R site/assets "$work/assets"
+          cd "$work"
+          git init -q -b homepage
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "site: v${version}"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" homepage
