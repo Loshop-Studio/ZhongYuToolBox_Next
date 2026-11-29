@@ -219,8 +219,20 @@ jobs:
           fi
           gh release upload "$tag" dist/* --clobber
 
+  # 先把站点发出去：这一步的下载链接指向 GitHub Releases，版本页立刻可用。
+  homepage-initial:
+    runs-on: ubuntu-latest
+    needs:
+      - release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/publish-site
+        with:
+          releases-root: https://github.com/${{ github.repository }}
 
-  # 产物同步发布到自建 Gitea（下载页的链接指向这里）。
+  # 产物同步发布到自建 Gitea（Gitea 传完后再把站点链接切过去）。
   # 需要仓库 Secret：GITEA_TOKEN（Gitea 访问令牌，write:repository 权限）。
   gitea:
     runs-on: ubuntu-latest
@@ -228,6 +240,8 @@ jobs:
       - release
     permissions:
       contents: read
+    outputs:
+      published: ${{ steps.upload.outputs.published }}
     env:
       GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
       GITEA_URL: https://git.loshop.com.cn
@@ -277,7 +291,9 @@ jobs:
           esac
           echo "release_id=$id" >> "$GITHUB_ENV"
       - name: Upload assets to Gitea
+        id: upload
         if: env.GITEA_TOKEN != ''
+        timeout-minutes: 40
         run: |
           set -euo pipefail
           api="$GITEA_URL/api/v1/repos/$GITEA_REPO"
@@ -285,65 +301,55 @@ jobs:
           # Gitea 允许同名附件并存，重跑时先取已有附件名跳过。
           existing=$(curl -sS -H "$auth" "$api/releases/$release_id/assets" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).map(a=>a.name).join("\n"))}catch{}})')
           shopt -s nullglob
-          for f in dist/*; do
+          # 小的先传：早点看到日志，大包失败时其余也已就位。
+          # 跨境链路偶尔抖动，--speed-limit/--speed-time 让卡死的上传自动失败而不是一直挂着。
+          while IFS= read -r f; do
             name=$(basename "$f")
+            size=$(du -h "$f" | cut -f1)
             if printf '%s\n' "$existing" | grep -Fxq "$name"; then
               echo "exists   $name"
               continue
             fi
-            code=$(curl -sS -o asset.json -w '%{http_code}' -X POST -H "$auth" -F "attachment=@$f" "$api/releases/$release_id/assets?name=$name")
+            echo "upload   $name ($size)"
+            started=$(date +%s)
+            set +e
+            code=$(curl -sS --http1.1 --max-time 2400 --speed-limit 10240 --speed-time 120 \
+              -o asset.json -w '%{http_code}' -X POST -H "$auth" \
+              -F "attachment=@$f" "$api/releases/$release_id/assets?name=$name")
+            rc=$?
+            set -e
+            elapsed=$(( $(date +%s) - started ))
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::上传 $name 中断（curl 退出码 $rc，${elapsed}s）"
+              cat asset.json 2>/dev/null || true
+              exit 1
+            fi
             case "$code" in
-              201) echo "uploaded $name" ;;
+              201) echo "  done   $name in ${elapsed}s" ;;
               409) echo "exists   $name" ;;
               413)
                 echo "::error::Gitea 拒收 $name（HTTP 413）。调大 nginx 的 client_max_body_size，以及 Gitea app.ini 的 [server] UPLOAD_FILE_MAX_SIZE / [attachment] MAX_SIZE。"
                 exit 1
                 ;;
               *)
-                echo "::error::上传 $name 失败（HTTP $code）"
+                echo "::error::上传 $name 失败（HTTP $code，${elapsed}s）"
                 cat asset.json
                 exit 1
                 ;;
             esac
-          done
+          done < <(for f in dist/*; do printf '%s\t%s\n' "$(stat -c %s "$f")" "$f"; done | sort -n | cut -f2-)
+          echo "published=true" >> "$GITHUB_OUTPUT"
 
-  # 站点发布到本仓库的 homepage 分支（GitHub Pages 可从该分支直接提供）。
+  # Gitea 传完后，把站点链接切到 Gitea，重置一次 homepage 分支。
   homepage:
     runs-on: ubuntu-latest
     needs:
       - gitea
+    if: needs.gitea.outputs.published == 'true'
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/publish-site
         with:
-          node-version: '20'
-      - name: Build site data
-        run: |
-          set -euo pipefail
-          version=$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)
-          tag="v$version"
-          for _ in $(seq 1 10); do
-            node site/tools/build-data.mjs
-            got=$(node -e "process.stdout.write(require('./site/release.json').tag)")
-            [ "$got" = "$tag" ] && break
-            sleep 15
-          done
-          [ "$got" = "$tag" ] || { echo "::error::站点数据仍是 $got，GitHub Releases 可能还没刷新"; exit 1; }
-      - name: Publish the site to the homepage branch
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          version=$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)
-          work=$(mktemp -d)
-          cp site/index.html site/CHANGELOG.md site/release.json "$work"/
-          cp -R site/assets "$work/assets"
-          cd "$work"
-          git init -q -b homepage
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -q -m "site: v${version}"
-          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" homepage
+          releases-root: https://git.loshop.com.cn/LoshopStudio/ToolboxRelease

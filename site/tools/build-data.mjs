@@ -1,16 +1,16 @@
-// 从 GitHub 的发布信息生成站点数据：
+// 从 GitHub Releases 生成站点数据：
 //   site/release.json  —— 下载区用（最新版本、各安装包大小与 SHA-256）
 //   site/CHANGELOG.md  —— 更新日志用（app.js 里的 parseChangelog 读取）
 //
 // 用法：node site/tools/build-data.mjs
-// 需要能访问 github.com；不需要 token，走 releases.atom 与 expanded_assets 两个公开页面。
+// 走 /repos/{owner}/{repo}/releases 一个接口就拿到版本、说明与附件；
+// 有 GITHUB_TOKEN 时自动带上（CI 里用，避开未登录的 60 次/小时限流）。
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const REPO = 'Loshop-Studio/ZhongYuToolBox_Next';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const UA = { 'User-Agent': 'zytb-site-data' };
 
 // 与我们 release workflow 产出的文件名一致。
 const KEEP = [
@@ -59,61 +59,37 @@ function toChanges(html) {
   return groups;
 }
 
-function parseSize(text) {
-  const match = text.match(/([\d.]+)\s*(KB|MB|GB)/i);
-  if (!match) return null;
-  const scale = { KB: 1024, MB: 1048576, GB: 1073741824 }[match[2].toUpperCase()];
-  return Math.round(Number(match[1]) * scale);
-}
-
 async function get(url) {
-  const response = await fetch(url, { headers: UA });
+  const headers = {
+    'User-Agent': 'zytb-site-data',
+    Accept: 'application/vnd.github+json',
+  };
+  if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  const response = await fetch(url, { headers });
   if (!response.ok) throw new Error(`${response.status} ${url}`);
-  return response.text();
-}
-
-async function entryAssets(tag) {
-  const html = await get(`https://github.com/${REPO}/releases/expanded_assets/${tag}`);
-  const assets = [];
-  for (const block of html.matchAll(/<li[^>]*Box-row[^>]*>([\s\S]*?)<\/li>/g)) {
-    const body = block[1];
-    const name = body.match(/<span class="text-bold">([^<]+)<\/span>/)?.[1];
-    if (!name || !KEEP.some((pattern) => pattern.test(name))) continue;
-    const size = parseSize(body.match(/([\d.]+ (?:KB|MB|GB))/)?.[1] ?? '');
-    const digest = body.match(/sha256:([0-9a-f]{64})/)?.[1];
-    assets.push({ name, size, digest: digest ? `sha256:${digest}` : null });
-  }
-  return assets;
+  return response.json();
 }
 
 async function main() {
-  const feed = await get(`https://github.com/${REPO}/releases.atom`);
-  const entries = [...feed.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map((match) => match[1]);
-  if (!entries.length) throw new Error('releases.atom 里没有版本');
-
-  const releases = [];
-  for (const entry of entries) {
-    const tag = entry.match(/<title>([^<]+)<\/title>/)?.[1]?.trim();
-    const updated = entry.match(/<updated>([^<]+)<\/updated>/)?.[1] ?? '';
-    const html = decode(entry.match(/<content type="html">([\s\S]*?)<\/content>/)?.[1] ?? '');
-    if (!tag) continue;
-    releases.push({
-      tag,
-      version: tag.replace(/^v/, ''),
-      date: updated.slice(0, 10),
-      changes: toChanges(html),
-    });
-  }
+  const list = await get(`https://api.github.com/repos/${REPO}/releases?per_page=20`);
+  const releases = list
+    .filter((item) => item.tag_name && !item.draft)
+    .map((item) => ({
+      tag: item.tag_name,
+      version: item.tag_name.replace(/^v/, ''),
+      date: (item.published_at || '').slice(0, 10),
+      changes: toChanges(item.body || ''),
+      assets: (item.assets || [])
+        .filter((asset) => KEEP.some((pattern) => pattern.test(asset.name)))
+        .map((asset) => ({ name: asset.name, size: asset.size, digest: asset.digest || null })),
+    }));
+  if (!releases.length) throw new Error('没有可用的 Release');
 
   const latest = releases[0];
-  const assets = await entryAssets(latest.tag);
-
-  const release = {
-    tag: latest.tag,
-    publishedAt: `${latest.date}T00:00:00Z`,
-    assets,
-  };
-  await writeFile(path.join(ROOT, 'release.json'), `${JSON.stringify(release, null, 2)}\n`);
+  await writeFile(
+    path.join(ROOT, 'release.json'),
+    `${JSON.stringify({ tag: latest.tag, publishedAt: `${latest.date}T00:00:00Z`, assets: latest.assets }, null, 2)}\n`,
+  );
 
   const blocks = releases.map((item) => {
     const lines = [`## ${item.tag}${item.date ? ` (${item.date})` : ''}`, ''];
@@ -134,8 +110,10 @@ async function main() {
   });
   await writeFile(path.join(ROOT, 'CHANGELOG.md'), `# 更新日志\n\n${blocks.join('\n')}`);
 
-  console.log(`latest ${latest.tag} · ${releases.length} 个版本 · ${assets.length} 个安装包`);
-  for (const asset of assets) console.log(`  ${asset.name} · ${asset.size} · ${asset.digest ? 'sha256 ok' : 'no digest'}`);
+  console.log(`latest ${latest.tag} · ${releases.length} 个版本 · ${latest.assets.length} 个安装包`);
+  for (const asset of latest.assets) {
+    console.log(`  ${asset.name} · ${asset.size} · ${asset.digest ? 'sha256 ok' : 'no digest'}`);
+  }
 }
 
 main().catch((error) => {

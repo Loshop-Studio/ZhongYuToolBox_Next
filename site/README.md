@@ -16,6 +16,7 @@ site/
   release.json        最新版本与安装包（名称、大小、SHA-256），由脚本生成
   assets/
     style.css         M3 色调表面 + 状态层 + 弹簧曲线
+    config.js         下载 / 发布页链接指向哪个仓库（部署时被覆盖）
     shared.js         文案、CHANGELOG.md 解析、时间线 HTML
     app.js            平台检测、下载页签、搜索、复制校验值
     scene.js          滚动场景：图标换形状 / 换主题色 / 停靠左栏
@@ -47,7 +48,8 @@ npx serve site          # 或 python -m http.server -d site
 node site/tools/build-data.mjs
 ```
 
-脚本会读 `releases.atom` 和每个版本的 `expanded_assets`，生成：
+脚本调用 GitHub 的 `GET /repos/{owner}/{repo}/releases` 接口，一次拿到版本、说明与附件
+（有 `GITHUB_TOKEN` 环境变量时会自动带上，CI 里用，避开未登录限流），生成：
 
 - `site/release.json`：最新 tag、发布日期、五个安装包的大小与 SHA-256；
 - `site/CHANGELOG.md`：`## vX.Y.Z (日期)` + `**新功能** / **问题修复** / **性能** / **其它**`
@@ -66,18 +68,31 @@ zhongyu-toolbox-macos-v{ver}.zip
 ## 发布
 
 站点本身放在**本仓库的 `homepage` 分支**（分支根目录就是站点根目录），GitHub Pages
-可以从该分支直接提供；`.github/workflows/publish-release.yml` 的 `homepage` job 会在
-每次发版后重新生成数据并强制推送这一分支。
+可以从该分支直接提供。
 
-安装包发布在自建 Gitea 的 `LoshopStudio/ToolboxRelease`：同一份 workflow 里的 `gitea`
-job 用 Gitea API 创建/更新对应 tag 的 Release 并上传五个安装包，站点里的下载链接都指向它
-（`assets/shared.js` 的 `REPO`）。
+发版时 `.github/workflows/publish-release.yml` 会分两步部署，避免被跨境上传拖住：
+
+1. `homepage-initial`：GitHub Release 一建好就部署，下载链接指向 **GitHub Releases**，
+   版本页立刻可用；
+2. `gitea`：把五个安装包同步到自建 Gitea（这一步慢）；
+3. `homepage`：**只有 Gitea 上传全部成功才跑**，再部署一次，链接切到 Gitea。
+
+链接指向哪个仓库由 `assets/config.js` 决定，部署时由
+`.github/actions/publish-site` 覆盖这个文件：
+
+```js
+globalThis.ZytbSiteConfig = { releases: 'https://github.com/Loshop-Studio/ZhongYuToolBox_Next' };
+```
+
+仓库里提交的那份默认指向 Gitea，本地预览时和线上最终形态一致。
 
 需要在仓库 Secrets 里配置：
 
 | Secret         | 用途                                                     |
 | -------------- | -------------------------------------------------------- |
 | `GITEA_TOKEN`  | Gitea 访问令牌（`write:repository`），用于创建 Release、上传附件 |
+
+没有这个 Secret 时，`gitea` 和第二次 `homepage` 都会跳过，站点保持 GitHub 链接。
 
 Gitea 侧的上传上限由 nginx 的 `client_max_body_size` 和 Gitea `app.ini` 的
 `[server] UPLOAD_FILE_MAX_SIZE` 共同决定；APK 有 160 MB，两处都要放到 200 MB 以上，

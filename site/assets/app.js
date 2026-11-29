@@ -171,6 +171,7 @@
       node.placeholder = t(node.dataset.i18nPlaceholder);
     }
     $('#platform-seg').setAttribute('aria-label', t('platformLabel'));
+    for (const node of document.querySelectorAll('[data-releases]')) node.href = `${REPO}/releases`;
   }
 
   function renderReleaseMeta() {
