@@ -16,6 +16,7 @@ class McpSettings extends ChangeNotifier {
   static const String keyEnabled = 'zy_mcp_enabled';
   static const String keyPort = 'zy_mcp_port';
   static const String keyToken = 'zy_mcp_token';
+  static const String keyAndroidOverlay = 'zy_mcp_android_overlay';
 
   static const int defaultPort = 17345;
   static const int minPort = 1024;
@@ -24,11 +25,15 @@ class McpSettings extends ChangeNotifier {
   bool _enabled = false;
   int _port = defaultPort;
   String _token = '';
+  bool _androidOverlay = true;
   bool _initialized = false;
 
   bool get enabled => _enabled;
   int get port => _port;
   String get token => _token;
+
+  /// Android 悬浮窗开关；未授予悬浮窗权限时前台服务仍会运行。
+  bool get androidOverlay => _androidOverlay;
   bool get initialized => _initialized;
 
   Future<void> init() async {
@@ -40,6 +45,7 @@ class McpSettings extends ChangeNotifier {
       _port = portValue;
     }
     _token = store.getString(keyToken) ?? '';
+    _androidOverlay = store.getString(keyAndroidOverlay) != 'false';
     if (_token.isEmpty) {
       _token = _generateToken();
       await store.setString(keyToken, _token);
@@ -65,6 +71,17 @@ class McpSettings extends ChangeNotifier {
     _port = value;
     notifyListeners();
     await LocalStore.instance.setString(keyPort, '$value');
+  }
+
+  Future<void> setAndroidOverlay(bool value) async {
+    await init();
+    if (_androidOverlay == value) return;
+    _androidOverlay = value;
+    notifyListeners();
+    await LocalStore.instance.setString(
+      keyAndroidOverlay,
+      value ? 'true' : 'false',
+    );
   }
 
   Future<String> regenerateToken() async {

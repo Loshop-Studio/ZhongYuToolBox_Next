@@ -16,6 +16,7 @@ import '../../mcp/mcp_settings.dart';
 import '../../mcp/mcp_tool.dart';
 import '../../mcp/mcp_tool_utils.dart';
 import '../../mcp/mcp_webview_registry.dart';
+import '../../mcp/mcp_android_foreground.dart';
 
 /// 系统 / 账号 / 调试类工具。
 void registerSystemTools(McpToolRegistry registry) {
@@ -297,6 +298,12 @@ Future<Object?> _appStatus() async {
       'requestCount': McpRuntime.requestCount,
       'tools': tools.length,
       'categories': categories,
+      if (Platform.isAndroid) ...{
+        'androidForegroundRunning': await McpAndroidForeground.isRunning(),
+        'androidOverlayEnabled': settings.androidOverlay,
+        'androidOverlayPermission':
+            await McpAndroidForeground.hasOverlayPermission(),
+      },
     },
     'webviews': {
       'count': McpWebViewRegistry.instance.length,
