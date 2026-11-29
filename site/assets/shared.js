@@ -3,9 +3,10 @@
 globalThis.ZytbSite = (() => {
   'use strict';
 
-  // 源码在 GitHub，安装包发布在自建的 Gitea；站点从 Gitea 的 homepage 分支提供。
+  // 源码在 GitHub，安装包发布在自建 Gitea。
+  // 下载与「发布页」链接指向哪个仓库由 assets/config.js 决定：发布时先指 GitHub，Gitea 传完再切过去。
   const SOURCE = 'https://github.com/Loshop-Studio/ZhongYuToolBox_Next';
-  const REPO = 'https://git.loshop.com.cn/LoshopStudio/ToolboxRelease';
+  const REPO = (globalThis.ZytbSiteConfig || {}).releases || SOURCE;
   // 一次全部展开，站点上的版本本来就不多。
   const FIRST_PAGE = 100;
   const MAX_STAGGER = 16;
