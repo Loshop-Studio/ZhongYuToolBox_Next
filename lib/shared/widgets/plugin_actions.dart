@@ -4,6 +4,7 @@ import '../../core/plugins/plugin_manager.dart';
 import '../../core/plugins/plugin_models.dart';
 import '../../core/plugins/plugin_runtime_page.dart';
 import '../widgets/app_actions.dart';
+import 'md3_expressive_icon_button.dart';
 
 Future<void> openPluginAction(
   BuildContext context,
@@ -66,6 +67,8 @@ class MergedPluginActionButton extends StatelessWidget {
     required this.nativeLabel,
     required this.nativeIcon,
     required this.onNative,
+    this.expressive = false,
+    this.showLabel = false,
   });
 
   final String posId;
@@ -74,53 +77,66 @@ class MergedPluginActionButton extends StatelessWidget {
   final IconData nativeIcon;
   final VoidCallback onNative;
 
+  /// 用 M3E 的 tonal 图标按钮渲染（学习页顶部与「教师分享」保持同一风格）。
+  final bool expressive;
+
+  /// [expressive] 时是否显示文字；桌面端显示成胶囊按钮，窄屏只留图标。
+  final bool showLabel;
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: PluginManager.instance,
       builder: (context, _) {
         final plugins = PluginManager.instance.actionsFor(posId);
-        if (plugins.isEmpty) {
+
+        Future<void> onPressed() async {
+          if (plugins.isEmpty) {
+            onNative();
+            return;
+          }
+          final selected = await showAppActions(
+            context,
+            title: '选择操作',
+            actions: [
+              AppAction(value: '_native', label: nativeLabel, icon: nativeIcon),
+              for (final action in plugins)
+                AppAction(
+                  value: action.value,
+                  label: action.action.label,
+                  icon: pluginIcon(action.action.icon),
+                  subtitle: action.plugin.manifest.name,
+                ),
+            ],
+          );
+          if (!context.mounted || selected == null) return;
+          if (selected == '_native') {
+            onNative();
+            return;
+          }
+          final action = plugins.where((e) => e.value == selected).firstOrNull;
+          if (action != null) {
+            await openPluginAction(context, action, pageContext);
+          }
+        }
+
+        if (!expressive) {
           return TextButton.icon(
-            onPressed: onNative,
             icon: Icon(nativeIcon, size: 18),
             label: Text(nativeLabel),
+            onPressed: onPressed,
           );
         }
-        return TextButton.icon(
-          icon: Icon(nativeIcon, size: 18),
-          label: Text(nativeLabel),
-          onPressed: () async {
-            final selected = await showAppActions(
-              context,
-              title: '选择操作',
-              actions: [
-                AppAction(
-                  value: '_native',
-                  label: nativeLabel,
-                  icon: nativeIcon,
-                ),
-                for (final action in plugins)
-                  AppAction(
-                    value: action.value,
-                    label: action.action.label,
-                    icon: pluginIcon(action.action.icon),
-                    subtitle: action.plugin.manifest.name,
-                  ),
-              ],
-            );
-            if (!context.mounted || selected == null) return;
-            if (selected == '_native') {
-              onNative();
-              return;
-            }
-            final action = plugins
-                .where((e) => e.value == selected)
-                .firstOrNull;
-            if (action != null) {
-              await openPluginAction(context, action, pageContext);
-            }
-          },
+        return Md3ExpressiveIconButton(
+          icon: plugins.isEmpty
+              ? nativeIcon
+              : plugins.length == 1
+              ? pluginIcon(plugins.single.action.icon)
+              : Icons.extension_outlined,
+          tooltip: nativeLabel,
+          label: nativeLabel,
+          showLabel: showLabel,
+          onPressed: onPressed,
         );
       },
     );
@@ -140,9 +156,7 @@ Future<void> showNativeAndPluginActions(
     onNative();
     return;
   }
-  final replacesNative = plugins.any(
-    (action) => action.action.replacesNative,
-  );
+  final replacesNative = plugins.any((action) => action.action.replacesNative);
   if (replacesNative && plugins.length == 1) {
     await openPluginAction(context, plugins.single, pageContext);
     return;

@@ -13,6 +13,7 @@ import '../../core/util/formatters.dart';
 import '../../data/api/picture_api.dart';
 import '../../data/models/picture.dart';
 import '../../shared/widgets/common.dart';
+import '../../shared/widgets/image_preview.dart';
 import '../../shared/widgets/plugin_actions.dart';
 import 'gallery_page.dart';
 
@@ -248,16 +249,22 @@ class _PictureDetailPageState extends State<PictureDetailPage> {
         itemCount: widget.items.length,
         onPageChanged: (value) => setState(() => _index = value),
         itemBuilder: (context, index) {
+          final item = widget.items[index];
           return InteractiveViewer(
-            child: Center(
-              child: CachedNetworkImage(
-                imageUrl: galleryImageUrl(widget.items[index].picture),
-                cacheManager: ZyImageCacheManager.instance,
-                fit: BoxFit.contain,
-                placeholder: (_, __) =>
-                    const Center(child: CircularProgressIndicator()),
-                errorWidget: (_, __, ___) =>
-                    const Icon(Icons.broken_image_outlined, size: 36),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () =>
+                  showImagePreview(context, url: item.picture, name: item.name),
+              child: Center(
+                child: CachedNetworkImage(
+                  imageUrl: galleryImageUrl(item.picture),
+                  cacheManager: ZyImageCacheManager.instance,
+                  fit: BoxFit.contain,
+                  placeholder: (_, __) =>
+                      const Center(child: CircularProgressIndicator()),
+                  errorWidget: (_, __, ___) =>
+                      const Icon(Icons.broken_image_outlined, size: 36),
+                ),
               ),
             ),
           );

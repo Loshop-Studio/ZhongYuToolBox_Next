@@ -11,6 +11,33 @@ import 'cloud_note_snapshot.dart';
 abstract class CloudNoteSource {
   const CloudNoteSource();
 
+  /// Returns a one-entry source for the GraphSnapshot `sourceId`.
+  ///
+  /// Every source payload stores a repeated info list, and each graph node
+  /// addresses exactly one entry through `sourceId`. Unknown payloads and
+  /// out-of-range ids return null so a single damaged reference cannot hide the
+  /// rest of the page.
+  static CloudNoteSource? slice(CloudNoteSource? source, int sourceId) {
+    if (source == null || sourceId < 0) return null;
+    return switch (source) {
+      CloudNoteTouchSource(:final touchInfo) when sourceId < touchInfo.length =>
+        CloudNoteTouchSource([touchInfo[sourceId]]),
+      CloudNoteTextSource(:final textInfo) when sourceId < textInfo.length =>
+        CloudNoteTextSource([textInfo[sourceId]]),
+      CloudNoteGeometrySource(:final geometryInfo)
+          when sourceId < geometryInfo.length =>
+        CloudNoteGeometrySource([geometryInfo[sourceId]]),
+      CloudNoteFileSource(:final fileInfo) when sourceId < fileInfo.length =>
+        CloudNoteFileSource([fileInfo[sourceId]]),
+      CloudNoteMatrixSource(:final matrixInfo)
+          when sourceId < matrixInfo.length =>
+        CloudNoteMatrixSource([matrixInfo[sourceId]]),
+      CloudNoteAudioSource(:final audioInfo) when sourceId < audioInfo.length =>
+        CloudNoteAudioSource([audioInfo[sourceId]]),
+      _ => null,
+    };
+  }
+
   static CloudNoteSource parse(String fileName, Uint8List bytes) {
     if (fileName.endsWith('_touch.bin')) {
       return CloudNoteTouchSource.parse(bytes);
@@ -341,7 +368,11 @@ class CloudNoteAudioSource extends CloudNoteSource {
 }
 
 class CloudNoteAudioInfo {
-  const CloudNoteAudioInfo({this.name = '', this.duration = 0, this.validate = ''});
+  const CloudNoteAudioInfo({
+    this.name = '',
+    this.duration = 0,
+    this.validate = '',
+  });
 
   final String name;
   final int duration;
@@ -368,7 +399,11 @@ class CloudNoteAudioInfo {
           reader.skip(tag.wireType);
       }
     }
-    return CloudNoteAudioInfo(name: name, duration: duration, validate: validate);
+    return CloudNoteAudioInfo(
+      name: name,
+      duration: duration,
+      validate: validate,
+    );
   }
 }
 

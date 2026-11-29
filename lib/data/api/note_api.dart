@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,6 +11,7 @@ import '../../core/storage/app_file_store.dart';
 import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
 import '../models/note.dart';
+import '../models/note_resource_local_index.dart';
 
 /// 云笔记接口（全 AES-ECB 加密，复刻 src/api/note.ts）
 class NoteApi {
@@ -251,74 +253,230 @@ class NoteApi {
   }
 
   /// 笔记页资源
-  static Future<List<NoteResource>> getResources(String fileId) async {
+  ///
+  /// 本地缓存按“先能用、后精确”的两段式同步：
+  /// 1. 先下载每页的 `screenshot.png` 与 `snapshot.bin`，完成后回调一次并返回，
+  ///    预览页此时用本地截图显示；
+  /// 2. 其余资源（`page_mdb/data.mdb`、`lock.mdb`、`res/image/*`）在后台继续下载，
+  ///    全部完成后再次回调，页面自动切换到矢量渲染。
+  ///
+  /// [onSynced] 会在两个阶段各回调一次；[syncLocal] 为 false 时只取远程清单。
+  static Future<List<NoteResource>> getResources(
+    String fileId, {
+    void Function()? onSynced,
+    bool syncLocal = true,
+  }) async {
     final param = ZyAes.encrypt('fileId=$fileId');
     final data = await ApiClient.instance.request(
       '$_base/CloudNotes/api/Resources/GetByFileId?$param',
     );
     final decoded = _decode(data);
-    debugPrint(
-      '[NoteApi.getResources] fileId=$fileId 解密结果:\n'
-      '${const JsonEncoder.withIndent('  ').convert(decoded)}',
-    );
+    // debugPrint(
+    //   '[NoteApi.getResources] fileId=$fileId 解密结果:\n'
+    //   '${const JsonEncoder.withIndent('  ').convert(decoded)}',
+    // );
     final list = decoded['resourceList'];
-    debugPrint(
-      '[NoteApi.getResources] fileId=$fileId reslist:\n'
-      '${const JsonEncoder.withIndent('  ').convert(list)}',
-    );
+    // debugPrint(
+    //   '[NoteApi.getResources] fileId=$fileId reslist:\n'
+    //   '${const JsonEncoder.withIndent('  ').convert(list)}',
+    // );
     if (list is! List) return <NoteResource>[];
     final resources = list
         .whereType<Map>()
         .map((e) => NoteResource.fromJson(Map<String, dynamic>.from(e)))
         .toList();
-    await _syncResources(resources);
+    if (syncLocal) {
+      await syncLocalResources(resources, fileId: fileId, onSynced: onSynced);
+    }
     return resources;
   }
 
-  static Future<void> _syncResources(List<NoteResource> resources) async {
+  /// Serializes local cache writes so concurrent notes cannot interleave
+  /// downloads or hash database writes.
+  static Future<void> _syncTail = Future<void>.value();
+
+  static Future<T> _runLocked<T>(Future<T> Function() action) {
+    final result = _syncTail.then((_) => action());
+    _syncTail = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  /// 同步笔记的本地缓存。
+  ///
+  /// [waitForAll] 为 false 时只等截图/快照（第一段），其余资源在后台继续下载；
+  /// 为 true 时会等到全部资源下载完，供矢量 PDF 导出使用。
+  static Future<void> syncLocalResources(
+    List<NoteResource> resources, {
+    required String fileId,
+    void Function()? onSynced,
+    bool waitForAll = false,
+  }) async {
     final root = await AppFileStore.instance.directory();
     final noteRoot = Directory('${root.path}${Platform.pathSeparator}note');
     final filesRoot = Directory(
       '${noteRoot.path}${Platform.pathSeparator}filesystem',
     );
     await filesRoot.create(recursive: true);
+
+    final ordered = sortNoteResourcesForSync(resources);
+    final preview = ordered.where((e) => noteResourceSyncPriority(e) <= 1);
+    final rest = ordered.where((e) => noteResourceSyncPriority(e) > 1).toList();
+    await _downloadBatch(preview, filesRoot);
+    await _runLocked(
+      () => _writeLocalResourceIndex(filesRoot, resources, fileId: fileId),
+    );
+    onSynced?.call();
+    if (rest.isEmpty) return;
+
+    Future<void> downloadRest() async {
+      try {
+        await _downloadBatch(rest, filesRoot);
+        await _runLocked(
+          () => _writeLocalResourceIndex(filesRoot, resources, fileId: fileId),
+        );
+      } catch (error) {
+        debugPrint(
+          '[NoteApi.syncLocalResources] background sync failed: $error',
+        );
+      } finally {
+        onSynced?.call();
+      }
+    }
+
+    if (waitForAll) {
+      await downloadRest();
+    } else {
+      unawaited(downloadRest());
+    }
+  }
+
+  /// 下载一批资源，失败的文件会跳过。
+  ///
+  /// 网络下载在锁外进行，只有哈希索引的读写走 [_runLocked]，
+  /// 这样不同笔记的下载可以并行，又不会写坏 SQLite。
+  static Future<void> _downloadBatch(
+    Iterable<NoteResource> resources,
+    Directory filesRoot,
+  ) async {
+    final noteRoot = filesRoot.parent;
     final hashFile = File('${noteRoot.path}${Platform.pathSeparator}hashDb.db');
-    final db = sqlite3.open(hashFile.path);
-    db.execute('''
-      CREATE TABLE IF NOT EXISTS resource_hashes (
-        resource_id TEXT PRIMARY KEY,
-        md5 TEXT NOT NULL
-      )
-    ''');
     for (final resource in resources) {
       if (resource.id.isEmpty || resource.ossImageUrl.isEmpty) continue;
       final relative = resource.id.replaceFirst(RegExp(r'^[/\\]+'), '');
       final target = File(
         '${filesRoot.path}${Platform.pathSeparator}${relative.replaceAll('/', Platform.pathSeparator)}',
       );
+      final cached = await _runLocked(
+        () => _isCached(hashFile, resource, target),
+      );
+      if (cached) continue;
+      try {
+        await target.parent.create(recursive: true);
+        await Dio().download(resource.ossImageUrl, target.path);
+        await _runLocked(() => _storeHash(hashFile, resource));
+      } catch (error) {
+        debugPrint(
+          '[NoteApi._downloadBatch] download failed: ${resource.ossImageUrl} $error',
+        );
+      }
+    }
+  }
+
+  static Future<bool> _isCached(
+    File hashFile,
+    NoteResource resource,
+    File target,
+  ) async {
+    final db = sqlite3.open(hashFile.path);
+    try {
+      _ensureHashTable(db);
       final rows = db.select(
         'SELECT md5 FROM resource_hashes WHERE resource_id = ?',
         [resource.id],
       );
-      if (rows.isNotEmpty &&
-          rows.first['md5'] == resource.md5 &&
-          await target.exists()) {
-        continue;
-      }
-      try {
-        await target.parent.create(recursive: true);
-        await Dio().download(resource.ossImageUrl, target.path);
-        db.execute(
-          '''INSERT INTO resource_hashes(resource_id, md5) VALUES (?, ?)
-             ON CONFLICT(resource_id) DO UPDATE SET md5 = excluded.md5''',
-          [resource.id, resource.md5],
-        );
-      } catch (error) {
-        debugPrint(
-          '[NoteApi._syncResources] download failed: ${resource.ossImageUrl} $error',
-        );
-      }
+      if (rows.isEmpty || rows.first['md5'] != resource.md5) return false;
+      return target.existsSync();
+    } finally {
+      db.close();
     }
-    db.close();
   }
+
+  static Future<void> _storeHash(File hashFile, NoteResource resource) async {
+    final db = sqlite3.open(hashFile.path);
+    try {
+      _ensureHashTable(db);
+      db.execute(
+        '''INSERT INTO resource_hashes(resource_id, md5) VALUES (?, ?)
+           ON CONFLICT(resource_id) DO UPDATE SET md5 = excluded.md5''',
+        [resource.id, resource.md5],
+      );
+    } finally {
+      db.close();
+    }
+  }
+
+  static void _ensureHashTable(Database db) {
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS resource_hashes (
+        resource_id TEXT PRIMARY KEY,
+        md5 TEXT NOT NULL
+      )
+    ''');
+  }
+
+  static Future<void> _writeLocalResourceIndex(
+    Directory filesRoot,
+    List<NoteResource> resources, {
+    required String fileId,
+  }) async {
+    final index = NoteResourceLocalIndex.fromResources(
+      resources,
+      fileId: fileId,
+    );
+    if (index == null) return;
+    final noteDirectory = Directory(
+      '${filesRoot.path}${Platform.pathSeparator}${index.noteRelativePath.replaceAll('/', Platform.pathSeparator)}',
+    );
+
+    await noteDirectory.create(recursive: true);
+    final indexFile = File(
+      '${noteDirectory.path}${Platform.pathSeparator}.cloud_note_resource_index.json',
+    );
+    await indexFile.writeAsString(jsonEncode(index.toJson()));
+  }
+}
+
+/// Sync order of one cached resource file.
+///
+/// Pages become displayable as soon as `screenshot.png` and `snapshot.bin`
+/// exist, so those download first. The page database follows, and image
+/// resources (which the vector renderer needs for embedded pictures) last.
+int noteResourceSyncPriority(NoteResource resource) {
+  final name = resource.id.replaceAll('\\', '/').toLowerCase();
+  if (name.endsWith('/screenshot.png')) return 0;
+  if (name.endsWith('/snapshot.bin')) return 1;
+  if (name.endsWith('/page_mdb/data.mdb')) return 2;
+  if (name.endsWith('/page_mdb/lock.mdb')) return 3;
+  if (name.contains('/res/image/')) return 4;
+  return 5;
+}
+
+/// Stable ordering used by the local resource sync.
+List<NoteResource> sortNoteResourcesForSync(Iterable<NoteResource> resources) {
+  final decorated = [
+    for (final (index, resource) in resources.indexed)
+      (
+        index: index,
+        resource: resource,
+        priority: noteResourceSyncPriority(resource),
+      ),
+  ];
+  decorated.sort((a, b) {
+    final byPriority = a.priority.compareTo(b.priority);
+    if (byPriority != 0) return byPriority;
+    final byPage = a.resource.pageIndex.compareTo(b.resource.pageIndex);
+    if (byPage != 0) return byPage;
+    return a.index.compareTo(b.index);
+  });
+  return [for (final item in decorated) item.resource];
 }

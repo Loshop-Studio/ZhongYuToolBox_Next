@@ -103,6 +103,7 @@ Future<String?> _showSheet(
 ) {
   return showModalBottomSheet<String>(
     context: context,
+    useRootNavigator: true,
     showDragHandle: true,
     builder: (ctx) => SafeArea(
       child: Column(

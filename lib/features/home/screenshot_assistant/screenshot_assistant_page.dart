@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/common.dart';
+import '../../../shared/widgets/image_preview.dart';
 import 'screenshot_assistant_service.dart';
 
 class ScreenshotAssistantPage extends StatefulWidget {
@@ -145,6 +147,10 @@ class _ScreenshotAssistantPageState extends State<ScreenshotAssistantPage> {
                             Expanded(
                               child: DropdownButtonFormField<String>(
                                 initialValue: _selectedAddress,
+                                elevation: 0,
+                                dropdownColor: Theme.of(
+                                  context,
+                                ).colorScheme.surfaceContainer,
                                 decoration: const InputDecoration(
                                   labelText: 'UDP 广播网卡 IP',
                                   isDense: true,
@@ -271,12 +277,29 @@ class _ScreenshotTile extends StatelessWidget {
 
   final File file;
 
+  Future<void> _preview(BuildContext context) async {
+    try {
+      final bytes = await file.readAsBytes();
+      if (!context.mounted) return;
+      await showImagePreview(
+        context,
+        url: '',
+        name: file.uri.pathSegments.last,
+        bytes: bytes,
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      showToast(context, '截图读取失败：$e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final name = file.uri.pathSegments.last;
     final modified = file.lastModifiedSync();
     return Card(
       child: ListTile(
+        onTap: () => _preview(context),
         leading: ClipRRect(
           borderRadius: BorderRadius.circular(4),
           child: Image.file(
@@ -295,11 +318,7 @@ class _ScreenshotTile extends StatelessWidget {
         subtitle: Text('${modified.toLocal()}'.split('.').first),
         trailing: IconButton(
           tooltip: '打开截图',
-          onPressed: () => showDialog<void>(
-            context: context,
-            builder: (context) =>
-                Dialog(child: InteractiveViewer(child: Image.file(file))),
-          ),
+          onPressed: () => _preview(context),
           icon: const Icon(Icons.open_in_full),
         ),
       ),

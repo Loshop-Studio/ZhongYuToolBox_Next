@@ -73,6 +73,7 @@ class _ArticleCommentsPageState extends State<ArticleCommentsPage>
   Future<void> _reply(ColumnComment comment) async {
     final submitted = await showModalBottomSheet<bool>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (_) => _ReplyComposerSheet(comment: comment),
@@ -132,9 +133,10 @@ class _ArticleCommentsPageState extends State<ArticleCommentsPage>
 
   Widget _buildCommentComposer() {
     final canSend = !_submitting && _commentController.text.trim().isNotEmpty;
+    final scheme = Theme.of(context).colorScheme;
     return Material(
-      elevation: 8,
-      color: Theme.of(context).colorScheme.surface,
+      elevation: 0,
+      color: scheme.surfaceContainer,
       child: SafeArea(
         top: false,
         child: Center(

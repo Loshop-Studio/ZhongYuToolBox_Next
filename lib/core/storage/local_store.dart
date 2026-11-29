@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import 'app_file_store.dart';
 
 /// 应用本地数据存储：账号 / 会话 / 偏好全部落在应用数据目录的 JSON 文件里。
@@ -6,7 +8,13 @@ import 'app_file_store.dart';
 /// - session.json ：当前 token 与学校地址
 /// - settings.json：非敏感偏好（上次账号、渲染器选择等）
 class LocalStore {
-  LocalStore._();
+  LocalStore._() : _persist = true;
+
+  /// 测试用：只读写内存里的设置，不落盘。
+  @visibleForTesting
+  LocalStore.inMemory() : _persist = false {
+    _initialized = true;
+  }
 
   static final LocalStore instance = LocalStore._();
 
@@ -17,6 +25,7 @@ class LocalStore {
   static const String keyMistakeBookVersion = 'zy_mistakebook_version';
 
   final AppFileStore _files = AppFileStore.instance;
+  final bool _persist;
   Map<String, String> _settings = <String, String>{};
   bool _initialized = false;
 
@@ -40,16 +49,19 @@ class LocalStore {
   }
 
   Future<String?> readSecret(String key) async {
+    if (!_persist) return null;
     await init();
     return _files.readText(_fileName(key));
   }
 
   Future<void> writeSecret(String key, String value) async {
+    if (!_persist) return;
     await init();
     await _files.writeText(_fileName(key), value);
   }
 
   Future<void> deleteSecret(String key) async {
+    if (!_persist) return;
     await init();
     await _files.delete(_fileName(key));
   }
@@ -57,15 +69,23 @@ class LocalStore {
   String? getString(String key) => _settings[key];
 
   Future<void> setString(String key, String value) async {
-    await init();
+    if (_persist) await init();
     _settings[key] = value;
-    await _files.writeJson('settings.json', Map<String, dynamic>.from(_settings));
+    if (!_persist) return;
+    await _files.writeJson(
+      'settings.json',
+      Map<String, dynamic>.from(_settings),
+    );
   }
 
   Future<void> removeString(String key) async {
-    await init();
+    if (_persist) await init();
     _settings.remove(key);
-    await _files.writeJson('settings.json', Map<String, dynamic>.from(_settings));
+    if (!_persist) return;
+    await _files.writeJson(
+      'settings.json',
+      Map<String, dynamic>.from(_settings),
+    );
   }
 
   Future<String> dataDirectoryPath() => _files.dataDirectoryPath();

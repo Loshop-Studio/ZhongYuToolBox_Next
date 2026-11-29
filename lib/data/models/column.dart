@@ -212,6 +212,9 @@ class ColumnPageDetail {
     required this.comments,
     required this.hits,
     required this.publisher,
+    required this.hasStar,
+    required this.specialColId,
+    required this.collectUsers,
   });
 
   final int id;
@@ -224,8 +227,33 @@ class ColumnPageDetail {
   final int hits;
   final String publisher;
 
+  /// 当前用户是否点过赞（`hasStar`）。
+  final bool hasStar;
+
+  /// 文章所属专栏 id（收藏接口的 `specialPageId` 用文章 id，这里仅留档）。
+  final int specialColId;
+
+  /// 当前用户在这篇文章上的收藏记录；为空表示没收藏。
+  ///
+  /// 不细分内容，只要非空就算已收藏。
+  final List<ColumnPageCollectUser> collectUsers;
+
+  bool get isCollected => collectUsers.isNotEmpty;
+
+  /// 当前用户收藏记录的 `collectionId`（取消收藏要用），匹配不到时退回第一条。
+  int collectionIdFor(int userId) {
+    if (collectUsers.isEmpty) return 0;
+    if (userId > 0) {
+      for (final user in collectUsers) {
+        if (user.studentUserId == userId) return user.collectionId;
+      }
+    }
+    return collectUsers.first.collectionId;
+  }
+
   factory ColumnPageDetail.fromJson(Map<String, dynamic> json) {
     final creator = json['creatorUser'];
+    final collectUsers = json['collectUsers'];
     return ColumnPageDetail(
       id: (json['id'] as num?)?.toInt() ?? 0,
       title: (json['title'] ?? '').toString(),
@@ -238,6 +266,39 @@ class ColumnPageDetail {
       comments: (json['comments'] as num?)?.toInt() ?? 0,
       hits: (json['hits'] as num?)?.toInt() ?? 0,
       publisher: creator is Map ? (creator['fullName'] ?? '').toString() : '',
+      hasStar: json['hasStar'] == true,
+      specialColId: (json['specialColId'] as num?)?.toInt() ?? 0,
+      collectUsers: collectUsers is List
+          ? collectUsers
+                .whereType<Map>()
+                .map(
+                  (e) => ColumnPageCollectUser.fromJson(
+                    Map<String, dynamic>.from(e),
+                  ),
+                )
+                .toList()
+          : const <ColumnPageCollectUser>[],
+    );
+  }
+}
+
+/// 当前用户在文章上的收藏记录（`collectUsers` 的一项）。
+class ColumnPageCollectUser {
+  const ColumnPageCollectUser({
+    required this.collectionId,
+    required this.studentUserId,
+    required this.studentName,
+  });
+
+  final int collectionId;
+  final int studentUserId;
+  final String studentName;
+
+  factory ColumnPageCollectUser.fromJson(Map<String, dynamic> json) {
+    return ColumnPageCollectUser(
+      collectionId: (json['collectionId'] as num?)?.toInt() ?? 0,
+      studentUserId: (json['studentUserId'] as num?)?.toInt() ?? 0,
+      studentName: (json['studentName'] ?? '').toString(),
     );
   }
 }

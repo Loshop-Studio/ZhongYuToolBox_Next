@@ -1,0 +1,1088 @@
+{
+  "_note1": "KEEP THIS FILE! Check it into a version control system (VCS) like git.",
+  "_note2": "ObjectBox manages crucial IDs for your object model. See docs for details.",
+  "_note3": "If you have VCS merge conflicts, you must resolve them according to ObjectBox docs.",
+  "entities": [
+    {
+      "id": "16:1738897579709439220",
+      "lastPropertyId": "7:3593987871946665066",
+      "name": "AudioInfoEntity",
+      "properties": [
+        {
+          "id": "1:4464665664412631503",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:8231899869464597710",
+          "name": "delayTime",
+          "type": 6
+        },
+        {
+          "id": "3:6113963074376351913",
+          "name": "duration",
+          "type": 6
+        },
+        {
+          "id": "4:788937259794251244",
+          "name": "isPlay",
+          "type": 1
+        },
+        {
+          "id": "5:4388561302133619468",
+          "name": "commandEnum",
+          "type": 5
+        },
+        {
+          "id": "6:6365167194610598110",
+          "name": "data",
+          "type": 23
+        },
+        {
+          "id": "7:3593987871946665066",
+          "name": "recordId",
+          "indexId": "19:4299508817415618274",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "AudioRecordEntity"
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "3:1457477822342009278",
+      "lastPropertyId": "4:1106508257692437091",
+      "name": "AudioRecordEntity",
+      "properties": [
+        {
+          "id": "1:2649292414664316102",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:4207956140881163343",
+          "name": "fileName",
+          "type": 9
+        },
+        {
+          "id": "3:1042370756165343078",
+          "name": "validate",
+          "type": 9
+        },
+        {
+          "id": "4:1106508257692437091",
+          "name": "recordId",
+          "indexId": "3:6516862116297086719",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "RecordEntity"
+        }
+      ],
+      "relations": [
+        {
+          "id": "3:3006960921839278746",
+          "name": "audioInfoEntity",
+          "targetId": "16:1738897579709439220"
+        }
+      ]
+    },
+    {
+      "id": "19:4491029893095874048",
+      "lastPropertyId": "8:8744813166089570678",
+      "name": "AuthorEntity",
+      "properties": [
+        {
+          "id": "1:7180003569711224053",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:7374957285231348279",
+          "name": "authorName",
+          "type": 9
+        },
+        {
+          "id": "3:5194475084078832533",
+          "name": "authorId",
+          "type": 9
+        },
+        {
+          "id": "4:1596297837259916058",
+          "name": "schoolId",
+          "type": 9
+        },
+        {
+          "id": "5:5288213926049203801",
+          "name": "url",
+          "type": 9
+        },
+        {
+          "id": "6:8884290112765498271",
+          "name": "startTime",
+          "type": 6
+        },
+        {
+          "id": "8:8744813166089570678",
+          "name": "duration",
+          "type": 6
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "24:6354252071401414514",
+      "lastPropertyId": "5:4659655107554112597",
+      "name": "BackgroundLineConfigEntity",
+      "properties": [
+        {
+          "id": "1:3035121938545489039",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:6761466792425544627",
+          "name": "lineColor",
+          "type": 5
+        },
+        {
+          "id": "3:4039798210327797775",
+          "name": "lineSpace",
+          "type": 7
+        },
+        {
+          "id": "4:980589341662717929",
+          "name": "lineType",
+          "type": 5
+        },
+        {
+          "id": "5:4659655107554112597",
+          "name": "lineWidth",
+          "type": 7
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "12:7195762691495625457",
+      "lastPropertyId": "2:186877666806702259",
+      "name": "BlackBoardEntity",
+      "properties": [
+        {
+          "id": "1:2829339404269053744",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:186877666806702259",
+          "name": "dir",
+          "type": 9
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "5:7743195144794219448",
+      "lastPropertyId": "7:1129747418098677705",
+      "name": "CommandInfoEntity",
+      "properties": [
+        {
+          "id": "1:6108579328042481490",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:7495600893346042381",
+          "name": "delayTime",
+          "type": 6
+        },
+        {
+          "id": "3:2920998592584590400",
+          "name": "duration",
+          "type": 6
+        },
+        {
+          "id": "4:5866029188196944840",
+          "name": "isPlay",
+          "type": 1
+        },
+        {
+          "id": "5:2864037025762273844",
+          "name": "commandEnum",
+          "type": 5
+        },
+        {
+          "id": "6:7102134513203239881",
+          "name": "data",
+          "type": 23
+        },
+        {
+          "id": "7:1129747418098677705",
+          "name": "recordId",
+          "indexId": "5:6471342414470418154",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "CommandRecordEntity"
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "17:1533675624321273659",
+      "lastPropertyId": "4:1466976068188736837",
+      "name": "CommandRecordEntity",
+      "properties": [
+        {
+          "id": "1:1272142568700193409",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:7756355126835864518",
+          "name": "fileName",
+          "type": 9
+        },
+        {
+          "id": "3:2415335769260754690",
+          "name": "validate",
+          "type": 9
+        },
+        {
+          "id": "4:1466976068188736837",
+          "name": "recordId",
+          "indexId": "21:8882662362608194884",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "RecordEntity"
+        }
+      ],
+      "relations": [
+        {
+          "id": "8:5120029386737400181",
+          "name": "commandInfoEntity",
+          "targetId": "5:7743195144794219448"
+        }
+      ]
+    },
+    {
+      "id": "7:7195933198745853214",
+      "lastPropertyId": "6:1726522676427700178",
+      "name": "FileInfoEntity",
+      "properties": [
+        {
+          "id": "1:1594301834817904798",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:2076957862605615295",
+          "name": "fileName",
+          "type": 9
+        },
+        {
+          "id": "3:4333266520315125758",
+          "name": "width",
+          "type": 5
+        },
+        {
+          "id": "4:1087837405856477495",
+          "name": "height",
+          "type": 5
+        },
+        {
+          "id": "5:2682325834017592360",
+          "name": "validate",
+          "type": 9
+        },
+        {
+          "id": "6:1726522676427700178",
+          "name": "recordId",
+          "indexId": "7:8975889253592560872",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "FileRecordEntity"
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "1:8807702116810287113",
+      "lastPropertyId": "4:581255084365138855",
+      "name": "FileRecordEntity",
+      "properties": [
+        {
+          "id": "1:2860392549289493867",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:4135892801542342702",
+          "name": "fileName",
+          "type": 9
+        },
+        {
+          "id": "3:1211937380881226049",
+          "name": "validate",
+          "type": 9
+        },
+        {
+          "id": "4:581255084365138855",
+          "name": "recordId",
+          "indexId": "1:4664252886558210776",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "RecordEntity"
+        }
+      ],
+      "relations": [
+        {
+          "id": "1:5610121978791820784",
+          "name": "fileInfoEntity",
+          "targetId": "7:7195933198745853214"
+        }
+      ]
+    },
+    {
+      "id": "21:4283823219291471141",
+      "lastPropertyId": "7:9052518300307403450",
+      "name": "GeometryInfoEntity",
+      "properties": [
+        {
+          "id": "1:758369890359825821",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:6960047647875413528",
+          "name": "width",
+          "type": 7
+        },
+        {
+          "id": "3:7600926013197305234",
+          "name": "color",
+          "type": 5
+        },
+        {
+          "id": "4:4261713491849246304",
+          "name": "textSize",
+          "type": 7
+        },
+        {
+          "id": "5:7680322400492902307",
+          "name": "style",
+          "type": 5
+        },
+        {
+          "id": "6:3821197663929267481",
+          "name": "geometryType",
+          "type": 5
+        },
+        {
+          "id": "7:9052518300307403450",
+          "name": "recordId",
+          "indexId": "32:4851417164413620379",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "GeometryRecordEntity"
+        }
+      ],
+      "relations": [
+        {
+          "id": "10:2467931522611419646",
+          "name": "pointList",
+          "targetId": "23:253983218610838927"
+        }
+      ]
+    },
+    {
+      "id": "23:253983218610838927",
+      "lastPropertyId": "4:2993647435457907111",
+      "name": "GeometryPointFEntity",
+      "properties": [
+        {
+          "id": "1:2460418406859650403",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:6341504903440599321",
+          "name": "x",
+          "type": 7
+        },
+        {
+          "id": "3:2119941464416690896",
+          "name": "y",
+          "type": 7
+        },
+        {
+          "id": "4:2993647435457907111",
+          "name": "recordId",
+          "indexId": "35:2983199780290730863",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "GeometryInfoEntity"
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "22:6578349910275058692",
+      "lastPropertyId": "4:6414865175094240391",
+      "name": "GeometryRecordEntity",
+      "properties": [
+        {
+          "id": "1:6975215749131372137",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:8731590737446971660",
+          "name": "fileName",
+          "type": 9
+        },
+        {
+          "id": "3:222015663972846583",
+          "name": "validate",
+          "type": 9
+        },
+        {
+          "id": "4:6414865175094240391",
+          "name": "recordId",
+          "indexId": "34:8208977622133384242",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "RecordEntity"
+        }
+      ],
+      "relations": [
+        {
+          "id": "11:5953019203812425150",
+          "name": "geometryInfoEntityList",
+          "targetId": "21:4283823219291471141"
+        }
+      ]
+    },
+    {
+      "id": "6:8452738864375470324",
+      "lastPropertyId": "16:942905870368347727",
+      "name": "HeaderEntity",
+      "properties": [
+        {
+          "id": "1:271083587316187516",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:2896554452934883007",
+          "name": "version",
+          "type": 5
+        },
+        {
+          "id": "3:2306043389845325438",
+          "name": "width",
+          "type": 5
+        },
+        {
+          "id": "4:91702869420279569",
+          "name": "height",
+          "type": 5
+        },
+        {
+          "id": "5:1599255963751619189",
+          "name": "createDate",
+          "type": 6
+        },
+        {
+          "id": "6:3987983768584614497",
+          "name": "updateDate",
+          "type": 6
+        },
+        {
+          "id": "7:6756707614908736118",
+          "name": "duration",
+          "type": 6
+        },
+        {
+          "id": "11:6421407192872309397",
+          "name": "convertUrl",
+          "type": 9
+        },
+        {
+          "id": "12:236332159395675736",
+          "name": "defaultBackgroundColor",
+          "type": 5
+        },
+        {
+          "id": "13:6841752251661063892",
+          "name": "lastBackgroundColor",
+          "type": 5
+        },
+        {
+          "id": "9:5797256570918588576",
+          "name": "pageId",
+          "indexId": "6:7029446957088249008",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "PageEntity"
+        },
+        {
+          "id": "15:396819869407887376",
+          "name": "defaultBackgroundLineConfigId",
+          "indexId": "36:683525170848437566",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "BackgroundLineConfigEntity"
+        },
+        {
+          "id": "16:942905870368347727",
+          "name": "lastBackgroundLineConfigId",
+          "indexId": "37:8980471141152925617",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "BackgroundLineConfigEntity"
+        },
+        {
+          "id": "10:6953139294800756044",
+          "name": "authorId",
+          "indexId": "23:395137366286267102",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "AuthorEntity"
+        },
+        {
+          "id": "14:7656223054002431488",
+          "name": "moveConfigId",
+          "indexId": "31:1717867400835038482",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "MoveConfigEntity"
+        }
+      ],
+      "relations": [
+        {
+          "id": "9:6672723083024400856",
+          "name": "provider",
+          "targetId": "19:4491029893095874048"
+        }
+      ]
+    },
+    {
+      "id": "15:48825879652876793",
+      "lastPropertyId": "2:2703943048309286272",
+      "name": "MatrixEventEntity",
+      "properties": [
+        {
+          "id": "1:1294314152973867822",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:2703943048309286272",
+          "name": "recordId",
+          "indexId": "18:9095157777139256777",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "MatrixRecordEntity"
+        }
+      ],
+      "relations": [
+        {
+          "id": "5:212650025651297158",
+          "name": "matrixInfo",
+          "targetId": "9:7339194381174988674"
+        }
+      ]
+    },
+    {
+      "id": "9:7339194381174988674",
+      "lastPropertyId": "12:2413030854442085848",
+      "name": "MatrixInfoEntity",
+      "properties": [
+        {
+          "id": "1:8157824128287595",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:7007943029564757631",
+          "name": "eventTime",
+          "type": 6
+        },
+        {
+          "id": "3:2687769118052329326",
+          "name": "scaleX",
+          "type": 7
+        },
+        {
+          "id": "4:6762616002731522458",
+          "name": "skewX",
+          "type": 7
+        },
+        {
+          "id": "5:6964916551845516534",
+          "name": "transX",
+          "type": 7
+        },
+        {
+          "id": "6:3311941188489375960",
+          "name": "skewY",
+          "type": 7
+        },
+        {
+          "id": "7:7877646726736821918",
+          "name": "scaleY",
+          "type": 7
+        },
+        {
+          "id": "8:1872363001763917480",
+          "name": "transY",
+          "type": 7
+        },
+        {
+          "id": "9:72471971767457762",
+          "name": "perSp0",
+          "type": 7
+        },
+        {
+          "id": "10:7024503675101809910",
+          "name": "perSp1",
+          "type": 7
+        },
+        {
+          "id": "11:2583504155705184995",
+          "name": "perSp2",
+          "type": 7
+        },
+        {
+          "id": "12:2413030854442085848",
+          "name": "recordId",
+          "indexId": "9:4985497566298461031",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "MatrixEventEntity"
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "18:7216434272107827427",
+      "lastPropertyId": "4:4717262115324513656",
+      "name": "MatrixRecordEntity",
+      "properties": [
+        {
+          "id": "1:3332239218713743535",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:3923730455450647348",
+          "name": "fileName",
+          "type": 9
+        },
+        {
+          "id": "3:2579243705245830986",
+          "name": "validate",
+          "type": 9
+        },
+        {
+          "id": "4:4717262115324513656",
+          "name": "recordId",
+          "indexId": "22:5374541823673306691",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "RecordEntity"
+        }
+      ],
+      "relations": [
+        {
+          "id": "6:7483456025692942476",
+          "name": "matrixEventEntity",
+          "targetId": "15:48825879652876793"
+        }
+      ]
+    },
+    {
+      "id": "20:2661032766343741927",
+      "lastPropertyId": "8:6140357146400751997",
+      "name": "MoveConfigEntity",
+      "properties": [
+        {
+          "id": "1:8297618772721499694",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:4386292675948115713",
+          "name": "isEnable",
+          "type": 1
+        },
+        {
+          "id": "3:6819516440817401546",
+          "name": "verticalTranslate",
+          "type": 1
+        },
+        {
+          "id": "4:6989581654964039122",
+          "name": "horizontalTranslate",
+          "type": 1
+        },
+        {
+          "id": "5:2559327698020118256",
+          "name": "scale",
+          "type": 1
+        },
+        {
+          "id": "6:3163637491624971432",
+          "name": "rotate",
+          "type": 1
+        },
+        {
+          "id": "7:6285416184997064814",
+          "name": "maxHeightTimes",
+          "type": 5
+        },
+        {
+          "id": "8:6140357146400751997",
+          "name": "maxWidthTimes",
+          "type": 5
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "14:3184073876524851644",
+      "lastPropertyId": "8:7278221643870379970",
+      "name": "PageEntity",
+      "properties": [
+        {
+          "id": "1:4158900098315997984",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:8144911141438072323",
+          "name": "dirName",
+          "type": 9
+        },
+        {
+          "id": "3:8953445388604105523",
+          "name": "isChange",
+          "type": 1
+        },
+        {
+          "id": "4:5799487931391644931",
+          "name": "commandFileName",
+          "type": 9
+        },
+        {
+          "id": "5:3846866282671597737",
+          "name": "commandIndex",
+          "type": 5
+        },
+        {
+          "id": "6:6370233532038825797",
+          "name": "blackBoardEntityId",
+          "indexId": "15:2192016506092991606",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "BlackBoardEntity"
+        },
+        {
+          "id": "7:6561183928856383072",
+          "name": "recordEntityId",
+          "indexId": "16:5117758800188434743",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "RecordEntity"
+        },
+        {
+          "id": "8:7278221643870379970",
+          "name": "headerEntityId",
+          "indexId": "17:5180167903368983391",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "HeaderEntity"
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "8:891357147187211080",
+      "lastPropertyId": "2:2886945382326041233",
+      "name": "RecordEntity",
+      "properties": [
+        {
+          "id": "1:9046634465887903763",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:2886945382326041233",
+          "name": "pageId",
+          "indexId": "8:8846653951850004940",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "PageEntity"
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "11:3085609912032192157",
+      "lastPropertyId": "7:5422326425890266339",
+      "name": "TextInfoEntity",
+      "properties": [
+        {
+          "id": "1:7568483579341312750",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:384227753751344089",
+          "name": "width",
+          "type": 7
+        },
+        {
+          "id": "3:5193906340737883215",
+          "name": "color",
+          "type": 5
+        },
+        {
+          "id": "4:2430925709763338506",
+          "name": "textSize",
+          "type": 7
+        },
+        {
+          "id": "5:5285358854095939391",
+          "name": "style",
+          "type": 5
+        },
+        {
+          "id": "6:5784995765710474993",
+          "name": "content",
+          "type": 9
+        },
+        {
+          "id": "7:5422326425890266339",
+          "name": "recordId",
+          "indexId": "11:3424803898414461454",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "TextRecordEntity"
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "2:1953065482304442309",
+      "lastPropertyId": "4:916312698009440053",
+      "name": "TextRecordEntity",
+      "properties": [
+        {
+          "id": "1:426926565622954679",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:4748695942157109661",
+          "name": "fileName",
+          "type": 9
+        },
+        {
+          "id": "3:7311582035276321573",
+          "name": "validate",
+          "type": 9
+        },
+        {
+          "id": "4:916312698009440053",
+          "name": "recordId",
+          "indexId": "2:8421376056513633487",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "RecordEntity"
+        }
+      ],
+      "relations": [
+        {
+          "id": "2:7413064398986488623",
+          "name": "textInfoEntityList",
+          "targetId": "11:3085609912032192157"
+        }
+      ]
+    },
+    {
+      "id": "4:2827749220184605293",
+      "lastPropertyId": "8:4506550704609864717",
+      "name": "TouchEventEntity",
+      "properties": [
+        {
+          "id": "1:1093335407985999731",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:3683603152498651467",
+          "name": "width",
+          "type": 7
+        },
+        {
+          "id": "3:8576374943297591956",
+          "name": "color",
+          "type": 5
+        },
+        {
+          "id": "4:3208489922790624359",
+          "name": "spacing",
+          "type": 7
+        },
+        {
+          "id": "5:3713427572138150910",
+          "name": "itemLength",
+          "type": 7
+        },
+        {
+          "id": "6:4579135818203399571",
+          "name": "style",
+          "type": 5
+        },
+        {
+          "id": "7:5903315449039480136",
+          "name": "textSize",
+          "type": 7
+        },
+        {
+          "id": "8:4506550704609864717",
+          "name": "recordId",
+          "indexId": "4:5151929149198969604",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "TouchRecordEntity"
+        }
+      ],
+      "relations": [
+        {
+          "id": "7:4614426128572273347",
+          "name": "touchInfoList",
+          "targetId": "13:7818987629185229539"
+        }
+      ]
+    },
+    {
+      "id": "13:7818987629185229539",
+      "lastPropertyId": "6:5268719310319346431",
+      "name": "TouchInfoEntity",
+      "properties": [
+        {
+          "id": "1:2195736893270403606",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:1481413978119928767",
+          "name": "eventTime",
+          "type": 6
+        },
+        {
+          "id": "3:3669544801400159911",
+          "name": "x",
+          "type": 7
+        },
+        {
+          "id": "4:2661984942507669471",
+          "name": "y",
+          "type": 7
+        },
+        {
+          "id": "6:5268719310319346431",
+          "name": "recordId",
+          "indexId": "30:319292857095377749",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "TouchEventEntity"
+        }
+      ],
+      "relations": []
+    },
+    {
+      "id": "10:5662561349855543958",
+      "lastPropertyId": "4:3403049600307654934",
+      "name": "TouchRecordEntity",
+      "properties": [
+        {
+          "id": "1:2213635794541564884",
+          "name": "id",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:2352706818980905508",
+          "name": "fileName",
+          "type": 9
+        },
+        {
+          "id": "3:1147768610097659098",
+          "name": "validate",
+          "type": 9
+        },
+        {
+          "id": "4:3403049600307654934",
+          "name": "recordId",
+          "indexId": "10:7088145065763104873",
+          "type": 11,
+          "flags": 520,
+          "relationTarget": "RecordEntity"
+        }
+      ],
+      "relations": [
+        {
+          "id": "4:6506424544508794050",
+          "name": "touchEventList",
+          "targetId": "4:2827749220184605293"
+        }
+      ]
+    }
+  ],
+  "lastEntityId": "24:6354252071401414514",
+  "lastIndexId": "37:8980471141152925617",
+  "lastRelationId": "11:5953019203812425150",
+  "lastSequenceId": "0:0",
+  "modelVersion": 5,
+  "modelVersionParserMinimum": 5,
+  "retiredEntityUids": [],
+  "retiredIndexUids": [
+    6663778756731582839,
+    6978303640021140890,
+    3242269590877547980,
+    7101345596046178982,
+    6460443964786600,
+    2913780019033877908,
+    1104334313543109363,
+    9054486719078532020,
+    748108574309902074
+  ],
+  "retiredPropertyUids": [],
+  "retiredRelationUids": [],
+  "version": 1
+}

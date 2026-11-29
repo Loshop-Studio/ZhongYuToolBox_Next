@@ -4,7 +4,8 @@ import 'package:intl/intl.dart';
 DateTime? parseTime(String? raw) {
   if (raw == null || raw.trim().isEmpty) return null;
   final text = raw.trim();
-  return DateTime.tryParse(text) ?? DateTime.tryParse(text.replaceFirst(' ', 'T'));
+  return DateTime.tryParse(text) ??
+      DateTime.tryParse(text.replaceFirst(' ', 'T'));
 }
 
 String formatDateTime(String? raw, {String pattern = 'yyyy-MM-dd HH:mm'}) {
@@ -33,4 +34,12 @@ String formatFileSize(num bytes) {
     return '${(bytes / 1024 / 1024).toStringAsFixed(2)} MB';
   }
   return '${(bytes / 1024 / 1024 / 1024).toStringAsFixed(2)} GB';
+}
+
+/// 互动计数（点赞 / 收藏 / 评论）的紧凑写法：10000 → 1万，12345 → 1.2万。
+String formatCompactCount(int value) {
+  if (value <= 0) return '0';
+  if (value < 10000) return '$value';
+  final text = (value / 10000).toStringAsFixed(1);
+  return '${text.endsWith('.0') ? text.substring(0, text.length - 2) : text}万';
 }

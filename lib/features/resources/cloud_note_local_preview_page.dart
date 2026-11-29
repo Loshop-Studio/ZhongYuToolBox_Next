@@ -1,16 +1,21 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_motion.dart';
 import '../../shared/widgets/common.dart';
+import 'cloud_note_interactive_view.dart';
 import 'cloud_note_local_document.dart';
-import 'cloud_note_renderer.dart';
 
 /// Standalone viewer for the native 中育云笔记 directory format.
 ///
 /// This page deliberately does not route the local data through the network
-/// note model or the legacy ZIP/blackboard renderer.
+/// note model or the legacy ZIP/blackboard renderer. It rasterizes the local
+/// vector data (`snapshot.bin` + sources) page by page and only falls back to
+/// the recorded screenshot when a page cannot be resolved.
 class CloudNoteLocalPreviewPage extends StatefulWidget {
   const CloudNoteLocalPreviewPage({super.key, required this.path});
 
+  /// Note root directory, or a single page directory.
   final String path;
 
   @override
@@ -26,7 +31,7 @@ class _CloudNoteLocalPreviewPageState extends State<CloudNoteLocalPreviewPage> {
   @override
   void initState() {
     super.initState();
-    _document = CloudNoteLocalDocument.open(widget.path);
+    _document = _openDocument();
   }
 
   @override
@@ -34,8 +39,13 @@ class _CloudNoteLocalPreviewPageState extends State<CloudNoteLocalPreviewPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.path != widget.path) {
       _index = 0;
-      _document = CloudNoteLocalDocument.open(widget.path);
+      _document = _openDocument();
     }
+  }
+
+  Future<CloudNoteLocalDocument> _openDocument() async {
+    final document = await CloudNoteLocalDocument.open(widget.path);
+    return document;
   }
 
   @override
@@ -74,9 +84,7 @@ class _CloudNoteLocalPreviewPageState extends State<CloudNoteLocalPreviewPage> {
           if (snapshot.hasError) {
             return ErrorView(
               message: '读取失败：${snapshot.error}',
-              onRetry: () => setState(
-                () => _document = CloudNoteLocalDocument.open(widget.path),
-              ),
+              onRetry: () => setState(() => _document = _openDocument()),
             );
           }
           final document = snapshot.data;
@@ -104,8 +112,8 @@ class _CloudNoteLocalPreviewPageState extends State<CloudNoteLocalPreviewPage> {
                         onPressed: pageIndex == 0
                             ? null
                             : () => _pageController.previousPage(
-                                duration: const Duration(milliseconds: 180),
-                                curve: Curves.easeOut,
+                                duration: AppMotion.spatialDefaultDuration,
+                                curve: AppMotion.spatialDefaultCurve,
                               ),
                         icon: const Icon(Icons.chevron_left),
                       ),
@@ -115,8 +123,8 @@ class _CloudNoteLocalPreviewPageState extends State<CloudNoteLocalPreviewPage> {
                         onPressed: pageIndex == document.pages.length - 1
                             ? null
                             : () => _pageController.nextPage(
-                                duration: const Duration(milliseconds: 180),
-                                curve: Curves.easeOut,
+                                duration: AppMotion.spatialDefaultDuration,
+                                curve: AppMotion.spatialDefaultCurve,
                               ),
                         icon: const Icon(Icons.chevron_right),
                       ),
@@ -126,6 +134,13 @@ class _CloudNoteLocalPreviewPageState extends State<CloudNoteLocalPreviewPage> {
               Expanded(
                 child: PageView.builder(
                   controller: _pageController,
+                  physics: switch (defaultTargetPlatform) {
+                    TargetPlatform.windows ||
+                    TargetPlatform.linux ||
+                    TargetPlatform.macOS =>
+                      const NeverScrollableScrollPhysics(),
+                    _ => null,
+                  },
                   itemCount: document.pages.length,
                   onPageChanged: (value) => setState(() => _index = value),
                   itemBuilder: (context, index) => Padding(
@@ -151,7 +166,7 @@ class _CloudNoteLocalPageView extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       clipBehavior: Clip.antiAlias,
-      child: CloudNoteLocalPagePreview(page: page),
+      child: CloudNoteInteractivePageView(page: page),
     );
   }
 }

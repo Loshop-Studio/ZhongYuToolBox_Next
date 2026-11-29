@@ -20,10 +20,12 @@ dependencies:
   path_provider: ^2.1.5
   html: ^0.15.4
   file_picker: ^8.1.7
+  image_picker: ^1.1.2
   archive: ^3.6.1
   zy_board_renderer:
     path: packages/zy_board_renderer
   pdf: ^3.11.1
+  vector_math: ^2.1.4
   cached_network_image: ^3.4.1
   flutter_cache_manager: ^3.5.0
   intl: ^0.20.2
@@ -44,6 +46,9 @@ dependencies:
   dart_eval: 0.8.5
   sqlite3: ^3.5.2
   sqlite3_flutter_libs: ^0.6.0+eol
+  objectbox: 5.3.2
+  objectbox_flutter_libs: 5.3.2
+  record: 6.2.1
 
 dev_dependencies:
   flutter_test:
@@ -65,6 +70,9 @@ flutter:
     - assets/about_theme.aac
     - assets/changelog.json
     - assets/blackbroad.zip
+    - assets/splash/splash.png
+    - assets/pptx/vue.global.prod.js
+    - assets/pptx/vue-office-pptx.umd.js
     - assets/note_template/page_router.bin
     - assets/note_template/a888b5fb-e65d-4611-a3af-1f80a0fb6ced/059848e4-1971-47fb-9e47-517266cdef05_matrix.bin
     - assets/note_template/a888b5fb-e65d-4611-a3af-1f80a0fb6ced/a2b4fb47-3623-45be-9fe9-57fc62e66651_file.bin

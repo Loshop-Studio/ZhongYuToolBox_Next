@@ -1,7 +1,7 @@
 {
   "id": "com.zhongyu.toolbox.profile",
   "name": "个人信息",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "author": "ZhongYuToolBox",
   "description": "查看和编辑当前账号的个人信息。",
   "bytecode": "plugin.evc",

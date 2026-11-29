@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import '../../core/mcp/mcp_webview_registry.dart';
 import '../../core/web/app_webview_environment.dart';
 
 /// 离屏渲染 HTML 并截图（用于错题缩略图 stemShoot，替代旧版 html2canvas）
@@ -88,7 +89,12 @@ class _HtmlCaptureState extends State<HtmlCapture> {
             transparentBackground: false,
           ),
           onWebViewCreated: (controller) => _controller = controller,
-          onLoadStop: (controller, url) => _capture(),
+          onLoadStop: (controller, url) {
+            McpWebViewRegistry.instance
+              ..attach(controller, kind: 'capture', title: 'HTML 截图')
+              ..markLoaded(controller, url: url);
+            _capture();
+          },
         ),
       ),
     );

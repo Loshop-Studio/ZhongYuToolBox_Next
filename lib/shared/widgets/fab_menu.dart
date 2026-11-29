@@ -1,4 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+
+import '../../core/theme/app_motion.dart';
 
 /// FAB 菜单项
 class FabMenuItem {
@@ -40,29 +44,30 @@ class FabMenu extends StatefulWidget {
   State<FabMenu> createState() => _FabMenuState();
 }
 
-class _FabMenuState extends State<FabMenu> with SingleTickerProviderStateMixin {
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 220),
-  );
+class _FabMenuState extends State<FabMenu> with TickerProviderStateMixin {
+  late final AnimationController _spatial = AnimationController(vsync: this);
+  late final AnimationController _effects = AnimationController(vsync: this);
   bool _open = false;
 
   @override
   void dispose() {
-    _controller.dispose();
+    _spatial.dispose();
+    _effects.dispose();
     super.dispose();
   }
 
   void _show() {
     if (_open) return;
     setState(() => _open = true);
-    _controller.forward();
+    AppMotion.springTo(context, _spatial, 1);
+    AppMotion.springTo(context, _effects, 1, spring: AppMotion.effectsDefault);
   }
 
   void _close() {
     if (!_open) return;
     setState(() => _open = false);
-    _controller.reverse();
+    AppMotion.springTo(context, _spatial, 0);
+    AppMotion.springTo(context, _effects, 0, spring: AppMotion.effectsDefault);
   }
 
   @override
@@ -70,21 +75,23 @@ class _FabMenuState extends State<FabMenu> with SingleTickerProviderStateMixin {
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (_open)
-          Positioned.fill(
+        Positioned.fill(
+          child: IgnorePointer(
+            ignoring: !_open,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: _close,
               child: AnimatedBuilder(
-                animation: _controller,
+                animation: _effects,
                 builder: (_, __) => ColoredBox(
                   color: Colors.black.withValues(
-                    alpha: 0.12 * _controller.value,
+                    alpha: 0.12 * _effects.value.clamp(0.0, 1.0),
                   ),
                 ),
               ),
             ),
           ),
+        ),
         Positioned(
           right: 16,
           bottom: 16,
@@ -111,10 +118,12 @@ class _FabMenuState extends State<FabMenu> with SingleTickerProviderStateMixin {
     final start = index * 0.12;
 
     return AnimatedBuilder(
-      animation: _controller,
+      animation: _spatial,
       builder: (context, child) {
-        if (_controller.isDismissed && !_open) return const SizedBox.shrink();
-        final t = ((_controller.value - start) / (1 - start)).clamp(0.0, 1.0);
+        if (!_open && _spatial.value <= 0.001) {
+          return const SizedBox.shrink();
+        }
+        final t = ((_spatial.value - start) / (1 - start)).clamp(0.0, 1.0);
         return IgnorePointer(
           ignoring: !_open,
           child: Padding(
@@ -131,7 +140,7 @@ class _FabMenuState extends State<FabMenu> with SingleTickerProviderStateMixin {
       },
       child: FloatingActionButton.extended(
         heroTag: null,
-        elevation: 1.5,
+        elevation: 0,
         backgroundColor: theme.colorScheme.surfaceContainerHighest,
         foregroundColor: theme.colorScheme.onSurface,
         onPressed: item.enabled
@@ -148,15 +157,23 @@ class _FabMenuState extends State<FabMenu> with SingleTickerProviderStateMixin {
 
   Widget _buildFab() {
     final expanded = widget.expandedIconBuilder?.call(context);
+    final Widget icon = _open && expanded != null
+        ? expanded
+        : const Icon(Icons.add);
     return FloatingActionButton(
       heroTag: widget.heroTag,
       tooltip: _open ? '收起' : widget.tooltip,
       onPressed: _open ? _close : _show,
-      child: AnimatedRotation(
-        turns: _open && expanded == null ? 0.125 : 0,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-        child: _open && expanded != null ? expanded : const Icon(Icons.add),
+      child: AnimatedBuilder(
+        animation: _spatial,
+        builder: (context, child) {
+          if (expanded != null) return child!;
+          return Transform.rotate(
+            angle: _spatial.value.clamp(0.0, 1.0) * 0.125 * 2 * math.pi,
+            child: child,
+          );
+        },
+        child: icon,
       ),
     );
   }

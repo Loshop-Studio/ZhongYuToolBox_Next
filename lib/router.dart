@@ -18,14 +18,23 @@ import 'features/home/announcement_detail_page.dart';
 import 'features/home/message_center_page.dart';
 import 'features/home/screenshot_assistant/screenshot_assistant_page.dart';
 import 'features/linspirer/linspirer_page.dart';
+import 'features/mcp/mcp_page.dart';
+import 'features/net_read/net_read_page.dart';
 import 'features/qa/qa_detail_page.dart';
+import 'features/qa/qa_image_search_page.dart';
 import 'features/qa/qa_page.dart';
+import 'features/questionnaire/questionnaire_page.dart';
+import '../data/models/quora.dart';
+import '../data/models/quiz.dart';
+import 'features/note_editor/note_editor_page.dart';
 import 'features/resources/pdf_import_page.dart';
 import 'features/resources/cloud_note_local_preview_page.dart';
 import 'features/resources/note_detail_page.dart';
 import 'features/resources/resources_page.dart';
+import 'features/settings/account_management_page.dart';
 import 'features/settings/settings_page.dart';
 import 'features/settings/plugin_manager_page.dart';
+import 'features/settings/webview_settings_page.dart';
 import 'features/shell/app_shell.dart';
 import 'features/study/article_page.dart';
 import 'features/study/article_comments_page.dart';
@@ -36,9 +45,15 @@ import 'features/study/favorite_pages_page.dart';
 import 'features/study/lesson_pages.dart';
 import 'features/study/lesson_viewer_page.dart';
 import 'features/study/lesson_web_page.dart';
+import 'features/study/quiz_controller.dart';
+import 'features/study/quiz_page.dart';
 import 'features/study/video_player_page.dart';
 import 'features/study/pdf_viewer_page.dart';
+import 'features/study/pptx_viewer_page.dart';
 import 'features/study/study_page.dart';
+import 'features/study/teacher_share_micro_class_page.dart';
+import 'features/study/teacher_share_note_page.dart';
+import 'features/study/teacher_share_page.dart';
 import 'features/study/web_viewer_page.dart';
 
 final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -126,6 +141,16 @@ final GoRouter appRouter = GoRouter(
       ),
     ),
     GoRoute(
+      path: '/note-editor',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (_, state) => NoteEditorPage(
+        notePath: state.uri.queryParameters['path'],
+        noteName: state.uri.queryParameters['name'],
+        parentId: state.uri.queryParameters['parentId'] ?? '0',
+        initialFileId: state.uri.queryParameters['fileId'],
+      ),
+    ),
+    GoRoute(
       path: '/pdf-import',
       parentNavigatorKey: rootNavigatorKey,
       builder: (_, state) => PdfImportPage(
@@ -204,6 +229,28 @@ final GoRouter appRouter = GoRouter(
       ),
     ),
     GoRoute(
+      path: '/teacher-share',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (_, _) => const TeacherSharePage(),
+    ),
+    GoRoute(
+      path: '/teacher-share/note',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (_, state) => TeacherShareNotePage(
+        fileId: state.uri.queryParameters['fileId'] ?? '',
+        ownerId: _intParam(state.uri.queryParameters['ownerId']),
+        fileName: state.uri.queryParameters['name'] ?? '',
+      ),
+    ),
+    GoRoute(
+      path: '/teacher-share/micro',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (_, state) => TeacherShareMicroClassPage(
+        url: state.uri.queryParameters['url'] ?? '',
+        name: state.uri.queryParameters['name'] ?? '',
+      ),
+    ),
+    GoRoute(
       path: '/article/:pageId/comments',
       parentNavigatorKey: rootNavigatorKey,
       builder: (_, state) => ArticleCommentsPage(
@@ -256,6 +303,14 @@ final GoRouter appRouter = GoRouter(
       ),
     ),
     GoRoute(
+      path: '/file/pptx',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (_, state) => PptxViewerPage(
+        url: state.uri.queryParameters['url'] ?? '',
+        name: state.uri.queryParameters['name'] ?? '',
+      ),
+    ),
+    GoRoute(
       path: '/file/web',
       parentNavigatorKey: rootNavigatorKey,
       builder: (_, state) => WebViewerPage(
@@ -267,6 +322,16 @@ final GoRouter appRouter = GoRouter(
       path: '/linspirer',
       parentNavigatorKey: rootNavigatorKey,
       builder: (_, __) => const LinspirerPage(),
+    ),
+    GoRoute(
+      path: '/net-read',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (_, __) => const NetReadPage(),
+    ),
+    GoRoute(
+      path: '/questionnaire',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (_, _) => const QuestionnairePage(),
     ),
     GoRoute(
       path: '/lesson',
@@ -290,6 +355,23 @@ final GoRouter appRouter = GoRouter(
       ),
     ),
     GoRoute(
+      path: '/lesson/quiz',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (_, state) {
+        final extra = state.extra;
+        return QuizPage(
+          courseId: _intParam(state.uri.queryParameters['courseId']),
+          catalogId: _intParam(state.uri.queryParameters['catalogId']),
+          groupId: _intParam(state.uri.queryParameters['groupId']),
+          initialMode: state.uri.queryParameters['mode'] == 'view'
+              ? QuizMode.review
+              : QuizMode.practice,
+          statistic: state.uri.queryParameters['statistic'] == '1',
+          onCompleted: extra is ValueChanged<QuizCompletion> ? extra : null,
+        );
+      },
+    ),
+    GoRoute(
       path: '/lesson/:courseId/:catalogId',
       parentNavigatorKey: rootNavigatorKey,
       builder: (_, state) => LessonWebPage(
@@ -304,20 +386,60 @@ final GoRouter appRouter = GoRouter(
       builder: (_, state) => LessonCatalogPage(
         courseId: _intParam(state.pathParameters['courseId']),
         title: state.uri.queryParameters['title'] ?? '',
+        // 公开课程从列表进入时先预览（verify=false），已订阅课程默认校验。
+        initialVerify: state.uri.queryParameters['verify'] != 'false',
       ),
+    ),
+    GoRoute(
+      path: '/qa/image-search',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (_, state) {
+        final sessions = state.extra is List<QuoraSession>
+            ? state.extra as List<QuoraSession>
+            : const <QuoraSession>[];
+        return QaImageSearchPage(sessions: sessions);
+      },
     ),
     GoRoute(
       path: '/qa/:sessionId',
       parentNavigatorKey: rootNavigatorKey,
-      builder: (_, state) => QaDetailPage(
-        sessionId: state.pathParameters['sessionId'] ?? '',
-        askUserPhoto: state.uri.queryParameters['askUserPhoto'] ?? '',
-      ),
+      builder: (_, state) {
+        final extra = state.extra is QaDetailExtra
+            ? state.extra as QaDetailExtra
+            : null;
+        final collectParam = state.uri.queryParameters['isCollect'] ?? '';
+        final showCollectParam = state.uri.queryParameters['showCollect'] ?? '';
+        return QaDetailPage(
+          sessionId: state.pathParameters['sessionId'] ?? '',
+          askUserPhoto: state.uri.queryParameters['askUserPhoto'] ?? '',
+          initialCollected:
+              extra?.isCollect == true ||
+              collectParam == '1' ||
+              collectParam == 'true',
+          showCollect: showCollectParam == '1' || showCollectParam == 'true',
+          onCollectChanged: extra?.onCollectChanged,
+        );
+      },
     ),
     GoRoute(
       path: '/settings',
       parentNavigatorKey: rootNavigatorKey,
       builder: (_, __) => const SettingsPage(),
+    ),
+    GoRoute(
+      path: '/mcp',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (_, __) => const McpPage(),
+    ),
+    GoRoute(
+      path: '/settings/accounts',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (_, __) => const AccountManagementPage(),
+    ),
+    GoRoute(
+      path: '/settings/webview',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (_, __) => const WebViewSettingsPage(),
     ),
     GoRoute(
       path: '/plugins',

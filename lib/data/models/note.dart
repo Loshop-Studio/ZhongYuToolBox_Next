@@ -46,6 +46,7 @@ class NoteResource {
     required this.ossImageUrl,
     required this.pageIndex,
     required this.resourceType,
+    this.pageName = '',
   });
 
   final String id;
@@ -53,6 +54,7 @@ class NoteResource {
   final String ossImageUrl;
   final int pageIndex;
   final int resourceType;
+  final String pageName;
 
   factory NoteResource.fromJson(Map<String, dynamic> json) {
     return NoteResource(
@@ -61,6 +63,7 @@ class NoteResource {
       ossImageUrl: (json['ossImageUrl'] ?? '').toString(),
       pageIndex: (json['pageIndex'] as num?)?.toInt() ?? 0,
       resourceType: (json['resourceType'] as num?)?.toInt() ?? 0,
+      pageName: (json['pageName'] ?? '').toString(),
     );
   }
 }

@@ -399,10 +399,11 @@ class _PdfDocumentViewState extends State<PdfDocumentView> {
   }
 
   Widget _zoomBar() {
+    final scheme = Theme.of(context).colorScheme;
     return Material(
-      elevation: 2,
-      borderRadius: BorderRadius.circular(20),
-      color: Colors.white.withValues(alpha: 0.94),
+      elevation: 0,
+      color: scheme.surfaceContainer.withValues(alpha: 0.94),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2),
         child: Row(

@@ -31,6 +31,6 @@ mkdir -p "$BUILD_DIR" "$(dirname "$PLUGIN_FILE")"
 dart pub global run dart_eval:dart_eval compile -o "$BUILD_DIR/plugin.evc"
 cp "$ROOT/manifest.json" "$BUILD_DIR/manifest.json"
 (cd "$BUILD_DIR" && zip -q -r "$PLUGIN_FILE" manifest.json plugin.evc)
-printf '(com.zhongyu.toolbox.profile@1.0.5)[个人信息]查看和编辑当前账号个人资料。\n' > "$INDEX_FILE"
+printf '(com.zhongyu.toolbox.profile@1.0.9)[个人信息]查看和编辑当前账号个人资料。\n' > "$INDEX_FILE"
 printf 'Built: %s\n' "$PLUGIN_FILE"
 printf 'Index: %s\n' "$INDEX_FILE"

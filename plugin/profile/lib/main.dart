@@ -109,9 +109,14 @@ Widget buildProfilePage(
     _picture = _text(profile['pictrue'] ?? profile['picture']);
   }
   final avatar = getResult(_avatarId);
-  final avatarResponse = avatar['response'];
+  // Nested host results are dynamic in EVC. Keep this value statically typed
+  // as Map before using [] so dart_eval does not emit InvokeDynamic for the
+  // nested map (which crashes on _Map<$Value, $Value>).
+  final avatarResponseValue = avatar['response'];
+  final Map avatarResponse = avatarResponseValue is Map
+      ? avatarResponseValue
+      : <String, dynamic>{};
   if (_avatarIdentity == key &&
-      avatarResponse is Map &&
       avatarResponse['picture'] != null &&
       avatar['pending'] != true) {
     _pendingPicture = _text(avatarResponse['picture']);
@@ -119,8 +124,11 @@ Widget buildProfilePage(
     _picture = _pendingPicture;
   }
   final save = getResult(_saveId);
-  final response = save['response'];
-  final saved = response is Map && response['saved'] == true;
+  final saveResponseValue = save['response'];
+  final Map saveResponse = saveResponseValue is Map
+      ? saveResponseValue
+      : <String, dynamic>{};
+  final saved = saveResponse['saved'] == true;
   final busy = avatar['pending'] == true || save['pending'] == true;
   if (_saveIdentity == key && saved) {
     _editing = false;
@@ -336,7 +344,6 @@ Widget buildProfilePage(
                               style: TextStyle(color: Colors.red),
                             ),
                           if (_avatarIdentity == key &&
-                              avatarResponse is Map &&
                               avatarResponse['picture'] != null)
                             const Text('头像上传成功，保存后生效'),
                         ],
@@ -410,8 +417,11 @@ Widget _incompatibleHost() => Scaffold(
 Map _profile(Map host, Map load) {
   final Map Function(String) getResult = host['getProfileResult'];
   final save = getResult(_saveId);
-  final response = save['response'];
-  if (response is Map && response['saved'] == true && save['profile'] is Map) {
+  final responseValue = save['response'];
+  final Map response = responseValue is Map
+      ? responseValue
+      : <String, dynamic>{};
+  if (response['saved'] == true && save['profile'] is Map) {
     return save['profile'] as Map;
   }
   final raw = load['profile'];

@@ -93,6 +93,15 @@ extension BlackboardAudio on BlackboardPage {
     return result;
   }
 
+  /// Sets the recording length without attaching an audio clip.
+  void setPageDuration(int durationMs) {
+    final meta = _pageHeader()
+      ..duration = Int64(math.max(0, durationMs));
+    bundle.changed['${dir}header.bin'] = meta.writeToBuffer();
+    _audioTrack = null;
+    _replay = null;
+  }
+
   String appendAudio(
     String name,
     Uint8List bytes,

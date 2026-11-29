@@ -1,7 +1,11 @@
+import 'dart:collection';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import '../../core/mcp/mcp_webview_registry.dart';
 import '../../core/web/app_webview_environment.dart';
+import '../../core/web/image_preview_bridge.dart';
 
 /// 图片统一尺寸（内容区 1/5）
 const String _imgInlineStyle = 'max-width:20% !important;height:auto !important';
@@ -214,7 +218,25 @@ class _ContentHtmlViewState extends State<ContentHtmlView> {
         allowsInlineMediaPlayback: true,
         mediaPlaybackRequiresUserGesture: true,
       ),
-      onLoadStop: widget.autoHeight ? _measureHeight : null,
+      initialUserScripts: UnmodifiableListView<UserScript>([
+        UserScript(
+          source: imagePreviewScript,
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+        ),
+      ]),
+      onWebViewCreated: (controller) {
+        registerImagePreviewHandler(controller, context, tag: 'ContentHtml');
+        McpWebViewRegistry.instance.attach(
+          controller,
+          kind: 'content',
+          title: widget.loadingText.replaceAll('正在', '').replaceAll('…', ''),
+          url: widget.baseUrl,
+        );
+      },
+      onLoadStop: (controller, url) {
+        McpWebViewRegistry.instance.markLoaded(controller, url: url);
+        if (widget.autoHeight) _measureHeight(controller, url);
+      },
       shouldOverrideUrlLoading: (controller, navigationAction) async {
         final url = navigationAction.request.url?.toString() ?? '';
         if (url.isEmpty) return NavigationActionPolicy.ALLOW;

@@ -442,6 +442,7 @@ class _NoteBrowserState extends State<NoteBrowser> {
           )
         : await showModalBottomSheet<String>(
             context: context,
+            useRootNavigator: true,
             showDragHandle: true,
             isScrollControlled: true,
             builder: (ctx) => SafeArea(
@@ -550,18 +551,13 @@ class _NoteBrowserState extends State<NoteBrowser> {
               tooltip: '新建',
               items: [
                 FabMenuItem(
-                  icon: Icons.note_add_outlined,
-                  label: '新建笔记',
-                  onSelected: () => showToast(context, '新建笔记功能尚未完成'),
-                ),
-                FabMenuItem(
                   icon: Icons.create_new_folder_outlined,
                   label: '新建文件夹',
                   onSelected: () => showToast(context, '新建文件夹功能尚未完成'),
                 ),
                 FabMenuItem(
                   icon: Icons.upload_file_outlined,
-                  label: '导入 PDF',
+                  label: '导入 PDF/图片',
                   onSelected: () async {
                     final parentId = _allMode ? '0' : _currentFolderId;
                     final parentName = _allMode ? '根目录' : _crumbs.last.name;
@@ -683,7 +679,7 @@ class _NoteBrowserState extends State<NoteBrowser> {
         icon: _allMode
             ? Icons.description_outlined
             : Icons.folder_open_outlined,
-        text: _allMode ? '还没有笔记\n点右下角 + 新建笔记' : '这里还没有内容\n点右下角 + 新建笔记或文件夹',
+        text: _allMode ? '还没有笔记' : '这里还没有内容',
       );
     }
     return RefreshIndicator(

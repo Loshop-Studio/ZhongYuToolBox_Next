@@ -891,7 +891,12 @@ class BoardFile {
     refresh();
   }
 
-  void draw(Ink ink) {
+  void draw(
+    Ink ink, {
+    bool? isPlay,
+    int? delayTime,
+    int? duration,
+  }) {
     if (ink.points.isEmpty) return;
     if (format == BoardFormat.touchSource)
       throw StateError('分片索引由页面命令引用。只允许修改已有笔迹。');

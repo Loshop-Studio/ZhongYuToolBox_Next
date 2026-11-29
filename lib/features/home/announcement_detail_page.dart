@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/mcp/mcp_webview_registry.dart';
 import '../../core/storage/session_manager.dart';
 import '../../core/web/app_webview_environment.dart';
+import '../../core/web/image_preview_bridge.dart';
 import '../../core/web/js_bridge.dart';
 import '../../data/api/column_api.dart';
 import '../../shared/widgets/common.dart';
@@ -54,9 +56,9 @@ class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
         ? session.apiBaseUrl
         : AppConfig.defaultApiBaseUrl;
     final base = webServer.replaceAll(RegExp(r'/+$'), '');
-    final entry = Uri.parse('$base/fastWork.html').replace(
-      queryParameters: {'apiHost': apiHost, 'apiToken': session.token},
-    );
+    final entry = Uri.parse(
+      '$base/fastWork.html',
+    ).replace(queryParameters: {'apiHost': apiHost, 'apiToken': session.token});
     return '$entry#noticeMessage';
   }
 
@@ -148,18 +150,30 @@ class _AnnouncementDetailPageState extends State<AnnouncementDetailPage> {
           injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
         ),
         UserScript(
+          source: imagePreviewScript,
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+        ),
+        UserScript(
           source: columnVideoReplaceScript,
           injectionTime: UserScriptInjectionTime.AT_DOCUMENT_END,
         ),
       ]),
       onWebViewCreated: (controller) {
         registerAttachmentHandlers(controller, context, 'Announcement');
+        registerImagePreviewHandler(controller, context, tag: 'Announcement');
+        McpWebViewRegistry.instance.attach(
+          controller,
+          kind: 'announcement',
+          title: widget.title.isEmpty ? '公告' : widget.title,
+          url: _entryUrl,
+        );
       },
       onConsoleMessage: (controller, message) {
         if (!message.message.contains('JsToJava')) return;
         debugPrint('[Announcement][js] ${message.message}');
       },
       onLoadStop: (controller, url) async {
+        McpWebViewRegistry.instance.markLoaded(controller, url: url);
         // 兜底再跑一次：异步渲染出来的 video 换成附件卡片
         await controller.evaluateJavascript(source: columnVideoReplaceScript);
         await _injectContent(controller);

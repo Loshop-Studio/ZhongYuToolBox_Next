@@ -1,18 +1,16 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
-import '../../core/network/api_client.dart';
-import '../../core/storage/session_manager.dart';
+import '../../core/responsive/breakpoints.dart';
 import '../../core/storage/local_store.dart';
-import '../../core/util/formatters.dart';
-import '../../core/util/urls.dart';
 import '../../data/api/mistake_v2_api.dart';
 import '../../data/models/mistake_v2.dart';
 import '../../shared/widgets/common.dart';
-import '../../core/web/app_webview_environment.dart';
-import '../assessment/mistake_pages.dart';
+import '../../shared/widgets/master_detail_stage.dart';
+import 'mistake_collections_desktop_view.dart';
+import 'mistake_pages.dart';
+import 'mistake_v2_detail_view.dart';
+import 'mistake_widgets.dart';
 
 class MistakeBookEntryPage extends StatefulWidget {
   const MistakeBookEntryPage({super.key});
@@ -88,6 +86,7 @@ class _MistakeV2PageState extends State<MistakeV2Page> {
   String? _error;
   List<MistakeTopic> _topics = const [];
   List<MistakeItemV2> _items = const [];
+  MistakeItemV2? _selectedItem;
   Set<int> _selectedTopics = <int>{};
   int _total = 0;
   bool get _hasMore => _items.length < _total;
@@ -170,17 +169,22 @@ class _MistakeV2PageState extends State<MistakeV2Page> {
   Future<void> _filter() async {
     final result = await showModalBottomSheet<Set<int>>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       builder: (context) =>
           _TopicFilterSheet(topics: _topics, selected: _selectedTopics),
     );
     if (result == null) return;
-    setState(() => _selectedTopics = result);
+    setState(() {
+      _selectedTopics = result;
+      _selectedItem = null;
+    });
     await _load();
   }
 
   @override
   Widget build(BuildContext context) {
+    final desktop = context.isDesktopLayout;
     return DefaultTabController(
       length: 3,
       child: Scaffold(
@@ -212,13 +216,15 @@ class _MistakeV2PageState extends State<MistakeV2Page> {
         body: TabBarView(
           children: [
             const _ReviewHomeTab(),
-            Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 980),
-                child: _body(),
-              ),
-            ),
+            desktop
+                ? _buildAllMistakesDesktop(context)
+                : Align(
+                    alignment: Alignment.topCenter,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 980),
+                      child: _body(),
+                    ),
+                  ),
             const _CollectionsTab(),
           ],
         ),
@@ -229,71 +235,141 @@ class _MistakeV2PageState extends State<MistakeV2Page> {
   Widget _body() {
     if (_loading) return const LoadingView(text: '正在加载新版错题…');
     if (_error != null) return ErrorView(message: _error!, onRetry: _load);
-    if (_items.isEmpty)
+    if (_items.isEmpty) {
       return const EmptyView(icon: Icons.task_alt, text: '暂无错题');
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Text(
-            _selectedTopics.isEmpty
-                ? '全部科目 · 共 $_total 道'
-                : '已筛选 ${_selectedTopics.length} 个科目 · 共 $_total 道',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ),
-        Expanded(
-          child: ListView.separated(
-            controller: _scrollController,
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-            itemCount: _items.length + (_loadingMore ? 1 : 0),
-            separatorBuilder: (_, __) => const Divider(height: 1),
-            itemBuilder: (_, index) => index == _items.length
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: _loadingMore
-                          ? const CircularProgressIndicator()
-                          : const SizedBox.shrink(),
-                    ),
-                  )
-                : _itemTile(_items[index], index),
-          ),
-        ),
+        _buildAllCountLine(),
+        Expanded(child: _buildAllMistakesList(desktop: false)),
       ],
     );
   }
 
-  Widget _itemTile(MistakeItemV2 item, int index) {
-    final image = item.stemShoot.isEmpty
-        ? null
-        : imageDisplayUrl(absoluteOssUrl(item.stemShoot));
-    return ListTile(
-      contentPadding: const EdgeInsets.fromLTRB(0, 8, 0, 8),
-      leading: SizedBox(
-        width: 76,
-        height: 64,
-        child: image == null
-            ? const Icon(Icons.image_outlined, size: 28)
-            : CachedNetworkImage(imageUrl: image, fit: BoxFit.cover),
+  /// 桌面端「所有错题」：左栏错题列表，右栏错题详情。
+  Widget _buildAllMistakesDesktop(BuildContext context) {
+    final selected = _selectedItem;
+    return MasterDetailStage(
+      sourcePane: Column(
+        children: [
+          if (!_loading && _error == null && _items.isNotEmpty)
+            _buildAllCountLine(),
+          Expanded(child: _buildAllMistakesList(desktop: true)),
+        ],
       ),
-      title: Text(
-        item.displayTitle,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
+      listPane: selected == null
+          ? const _AllMistakesPlaceholder()
+          : MistakePreviewPane(item: selected),
+    );
+  }
+
+  Widget _buildAllCountLine() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          _selectedTopics.isEmpty
+              ? '全部科目 · 共 $_total 道'
+              : '已筛选 ${_selectedTopics.length} 个科目 · 共 $_total 道',
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
       ),
-      subtitle: Text(
-        [
-          item.topicName,
-          if (item.number?.isNotEmpty ?? false) '第${item.number}题',
-          formatDateTime(item.creationTime),
-        ].where((e) => e.isNotEmpty).join(' · '),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
+    );
+  }
+
+  Widget _buildAllMistakesList({required bool desktop}) {
+    if (_loading) return const LoadingView(text: '正在加载新版错题…');
+    if (_error != null) return ErrorView(message: _error!, onRetry: _load);
+    if (_items.isEmpty) {
+      return const EmptyView(icon: Icons.task_alt, text: '暂无错题');
+    }
+    return ListView.separated(
+      controller: _scrollController,
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+      itemCount: _items.length + (_loadingMore ? 1 : 0),
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (context, index) {
+        if (index >= _items.length) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Center(
+              child: SizedBox.square(
+                dimension: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          );
+        }
+        final item = _items[index];
+        return MistakeItemTile(
+          item: item,
+          selected: desktop && _selectedItem?.id == item.id,
+          onTap: () {
+            if (desktop) {
+              if (_selectedItem?.id == item.id) return;
+              setState(() => _selectedItem = item);
+              return;
+            }
+            _openMistake(context, item);
+          },
+        );
+      },
+    );
+  }
+}
+
+/// 桌面端「所有错题」右栏还没有选中错题时的占位。
+class _AllMistakesPlaceholder extends StatelessWidget {
+  const _AllMistakesPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 96,
+              height: 96,
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer.withValues(alpha: 0.72),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.task_alt,
+                size: 44,
+                color: scheme.onPrimaryContainer,
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text(
+              '从左侧选择一道错题',
+              textAlign: TextAlign.center,
+              style: textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '题目与解析会显示在这里',
+              textAlign: TextAlign.center,
+              style: textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+                height: 1.45,
+              ),
+            ),
+          ],
+        ),
       ),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => _openMistake(context, item),
     );
   }
 }
@@ -440,16 +516,27 @@ class _Metric extends StatelessWidget {
   );
 }
 
-class _CollectionsTab extends StatefulWidget {
+class _CollectionsTab extends StatelessWidget {
   const _CollectionsTab();
+
   @override
-  State<_CollectionsTab> createState() => _CollectionsTabState();
+  Widget build(BuildContext context) => context.isDesktopLayout
+      ? const MistakeCollectionsDesktopView()
+      : const _CollectionsMobile();
 }
 
-class _CollectionsTabState extends State<_CollectionsTab> {
+class _CollectionsMobile extends StatefulWidget {
+  const _CollectionsMobile();
+
+  @override
+  State<_CollectionsMobile> createState() => _CollectionsMobileState();
+}
+
+class _CollectionsMobileState extends State<_CollectionsMobile> {
   bool _loading = true;
   String? _error;
   List<Map<String, dynamic>> _collections = const [];
+
   @override
   void initState() {
     super.initState();
@@ -463,102 +550,88 @@ class _CollectionsTabState extends State<_CollectionsTab> {
     });
     try {
       final rows = await MistakeV2Api.getCollections();
-      if (mounted)
-        setState(() {
-          _collections = rows;
-          _loading = false;
-        });
+      if (!mounted) return;
+      setState(() {
+        _collections = rows;
+        _loading = false;
+      });
     } catch (e) {
-      if (mounted)
-        setState(() {
-          _error = e.toString();
-          _loading = false;
-        });
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
     }
+  }
+
+  Future<void> _create() async {
+    final created = await createMistakeCollection(context);
+    if (created && mounted) await _load();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const LoadingView(text: '正在加载错题集…');
-    if (_error != null) return ErrorView(message: _error!, onRetry: _load);
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton.icon(
-              onPressed: () => _createCollection(),
-              icon: const Icon(Icons.create_new_folder_outlined),
-              label: const Text('添加错题集'),
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (_collections.isEmpty)
-            const EmptyView(icon: Icons.folder_open_outlined, text: '暂无错题集')
-          else
-            for (var i = 0; i < _collections.length; i++) ...[
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.folder_outlined),
-                title: Text((_collections[i]['name'] ?? '未命名错题集').toString()),
-                subtitle: Text('${_collections[i]['itemCount'] ?? 0} 道错题'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        MistakeCollectionItemsPage(collection: _collections[i]),
+    final textTheme = Theme.of(context).textTheme;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '我的错题集',
+                  style: textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
-              if (i < _collections.length - 1) const Divider(height: 1),
+              FilledButton.tonalIcon(
+                onPressed: _create,
+                icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+                label: const Text('新建'),
+              ),
             ],
-        ],
-      ),
-    );
-  }
-
-  Future<void> _createCollection() async {
-    final controller = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('添加错题集'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 30,
-          decoration: const InputDecoration(hintText: '请输入错题集名称'),
-          onSubmitted: (value) => Navigator.pop(context, value.trim()),
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+        Expanded(
+          child: MistakeCollectionList(
+            collections: _collections,
+            loading: _loading,
+            error: _error,
+            onRetry: _load,
+            onRefresh: _load,
+            onSelect: (collection) => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) =>
+                    MistakeCollectionItemsPage(collection: collection),
+              ),
+            ),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('创建'),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
-    controller.dispose();
-    if (name == null || name.isEmpty) return;
-    try {
-      await MistakeV2Api.createCollection(name);
-      await _load();
-      if (mounted) showToast(context, '错题集已创建');
-    } catch (e) {
-      if (mounted) showToast(context, e.toString());
-    }
   }
 }
 
 class MistakeCollectionItemsPage extends StatefulWidget {
-  const MistakeCollectionItemsPage({super.key, required this.collection});
+  const MistakeCollectionItemsPage({
+    super.key,
+    required this.collection,
+    this.itemsLoader,
+    this.removeItemHandler,
+  });
+
   final Map<String, dynamic> collection;
+
+  /// 可选数据源 / 删除器（测试或复用）。
+  final Future<({List<MistakeItemV2> items, int total})> Function(
+    String collectionId,
+  )?
+  itemsLoader;
+  final Future<void> Function(int collectionId, MistakeItemV2 item)?
+  removeItemHandler;
+
   @override
   State<MistakeCollectionItemsPage> createState() =>
       _MistakeCollectionItemsPageState();
@@ -569,6 +642,10 @@ class _MistakeCollectionItemsPageState
   bool _loading = true;
   String? _error;
   List<MistakeItemV2> _items = const [];
+  int _total = 0;
+
+  int get _collectionId => (widget.collection['id'] as num?)?.toInt() ?? 0;
+
   @override
   void initState() {
     super.initState();
@@ -576,73 +653,125 @@ class _MistakeCollectionItemsPageState
   }
 
   Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
-      final result = await MistakeV2Api.getCollectionItems(
-        '${widget.collection['id']}',
-      );
-      if (mounted)
-        setState(() {
-          _items = result.items;
-          _loading = false;
-        });
+      final result =
+          await (widget.itemsLoader ?? MistakeV2Api.getCollectionItems)(
+            '$_collectionId',
+          );
+      if (!mounted) return;
+      setState(() {
+        _items = result.items;
+        _total = result.total;
+        _loading = false;
+      });
     } catch (e) {
-      if (mounted)
-        setState(() {
-          _error = e.toString();
-          _loading = false;
-        });
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
     }
   }
 
+  Future<void> _remove(MistakeItemV2 item) async {
+    final removed = await removeMistakeFromCollection(
+      context,
+      collectionId: _collectionId,
+      item: item,
+      removeItem: widget.removeItemHandler,
+    );
+    if (removed && mounted) await _load();
+  }
+
+  void _showSheet(MistakeItemV2 item) {
+    showMistakeItemSheet(
+      context,
+      item,
+      onOpen: () => _openMistake(context, item),
+      onRemove: () => _remove(item),
+    );
+  }
+
+  void _showMenu(Offset position, MistakeItemV2 item) {
+    showMistakeItemContextMenu(
+      context,
+      position,
+      onOpen: () => _openMistake(context, item),
+      onRemove: () => _remove(item),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text((widget.collection['name'] ?? '错题集').toString()),
-    ),
-    body: _loading
-        ? const LoadingView(text: '正在加载错题…')
-        : _error != null
-        ? ErrorView(message: _error!, onRetry: _load)
-        : ListView.separated(
-            padding: const EdgeInsets.all(16),
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        leading: BackButton(onPressed: () => Navigator.of(context).maybePop()),
+        title: Text(
+          (widget.collection['name'] ?? '错题集').toString(),
+          overflow: TextOverflow.ellipsis,
+        ),
+        actions: [
+          IconButton(
+            tooltip: '刷新',
+            icon: const Icon(Icons.refresh),
+            onPressed: _load,
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: _buildBody(context, scheme),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(BuildContext context, ColorScheme scheme) {
+    if (_loading) return const LoadingView(text: '正在加载错题…');
+    if (_error != null) return ErrorView(message: _error!, onRetry: _load);
+    if (_items.isEmpty) {
+      return const EmptyView(icon: Icons.task_alt, text: '这个错题集是空的');
+    }
+    final textTheme = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+          child: Text(
+            '共 $_total 道错题',
+            style: textTheme.labelSmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        Expanded(
+          child: ListView.separated(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
             itemCount: _items.length,
-            separatorBuilder: (_, __) => const Divider(height: 1),
-            itemBuilder: (_, index) {
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
               final item = _items[index];
-              return ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(item.displayTitle),
-                subtitle: Text(item.topicName),
-                trailing: IconButton(
-                  tooltip: '移出错题集',
-                  icon: const Icon(Icons.remove_circle_outline),
-                  onPressed: () => _removeItem(item),
-                ),
+              return MistakeItemTile(
+                item: item,
                 onTap: () => _openMistake(context, item),
+                onLongPress: () => _showSheet(item),
+                onSecondaryTap: (position) => _showMenu(position, item),
               );
             },
           ),
-  );
-
-  Future<void> _removeItem(MistakeItemV2 item) async {
-    final ok = await confirmDialog(
-      context,
-      title: '移出错题集',
-      content: '只会从当前错题集中移除，不会删除错题。',
-      confirmText: '移除',
-      danger: true,
+        ),
+      ],
     );
-    if (!ok) return;
-    try {
-      await MistakeV2Api.removeItemsFromCollection(
-        collectionId: (widget.collection['id'] as num?)?.toInt() ?? 0,
-        itemIds: [int.tryParse(item.id) ?? 0],
-      );
-      await _load();
-      if (mounted) showToast(context, '已移出错题集');
-    } catch (e) {
-      if (mounted) showToast(context, e.toString());
-    }
   }
 }
 
@@ -704,103 +833,20 @@ class _TopicFilterSheetState extends State<_TopicFilterSheet> {
   );
 }
 
-class MistakeV2DetailPage extends StatefulWidget {
+class MistakeV2DetailPage extends StatelessWidget {
   const MistakeV2DetailPage({
     super.key,
     required this.itemId,
     required this.custom,
     this.fallbackStem = '',
   });
+
   final String itemId;
   final bool custom;
   final String fallbackStem;
-  @override
-  State<MistakeV2DetailPage> createState() => _MistakeV2DetailPageState();
-}
-
-class _MistakeV2DetailPageState extends State<MistakeV2DetailPage> {
-  bool _loading = true;
-  String? _error;
-  Map<String, dynamic>? _detail;
-  int _reloadKey = 0;
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    try {
-      final detail = await MistakeV2Api.getDetail(
-        widget.itemId,
-        custom: widget.custom,
-      );
-      if (!mounted) return;
-      setState(() {
-        _detail = detail;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      if (widget.custom && widget.fallbackStem.isNotEmpty) {
-        setState(() {
-          _error = null;
-          _loading = false;
-        });
-      } else {
-        setState(() {
-          _error = e.toString();
-          _loading = false;
-        });
-      }
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
-    final stems =
-        (_detail?['extraStems'] is List
-                ? (_detail!['extraStems'] as List)
-                : const [])
-            .map((e) => e.toString())
-            .where((e) => e.isNotEmpty)
-            .toList();
-    final qstPath = (_detail?['qstPath'] ?? '').toString();
-    final questionId = (_detail?['questionId'] as num?)?.toInt() ?? 0;
-    final hasQuestionPage =
-        qstPath.isNotEmpty && (!widget.custom || questionId > 0);
-    final webViewError = AppWebViewEnvironment.initializationError;
-    final body = _loading
-        ? const LoadingView(text: '正在加载错题…')
-        : _error != null
-        ? ErrorView(message: _error!, onRetry: _load)
-        : _detail == null && (!widget.custom || widget.fallbackStem.isEmpty)
-        ? const EmptyView(text: '该错题详情暂不可用')
-        : webViewError != null && hasQuestionPage
-        ? ErrorView(message: webViewError)
-        : hasQuestionPage
-        ? _questionWebView(qstPath)
-        : ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              for (final url
-                  in stems.isEmpty && widget.fallbackStem.isNotEmpty
-                      ? [widget.fallbackStem]
-                      : stems)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: CachedNetworkImage(
-                    imageUrl: imageDisplayUrl(absoluteOssUrl(url)),
-                    fit: BoxFit.contain,
-                  ),
-                ),
-              if (stems.isEmpty && widget.fallbackStem.isEmpty)
-                const EmptyView(
-                  icon: Icons.image_not_supported_outlined,
-                  text: '暂无题目图片',
-                ),
-            ],
-          );
     return Scaffold(
       appBar: AppBar(
         title: const Text('错题详情'),
@@ -808,75 +854,15 @@ class _MistakeV2DetailPageState extends State<MistakeV2DetailPage> {
           IconButton(
             tooltip: '加入错题集',
             icon: const Icon(Icons.create_new_folder_outlined),
-            onPressed: _addToCollection,
+            onPressed: () => addMistakeItemToCollection(context, itemId),
           ),
         ],
       ),
-      body: body,
-    );
-  }
-
-  Future<void> _addToCollection() async {
-    final collections = await MistakeV2Api.getCollections();
-    if (!mounted) return;
-    if (collections.isEmpty) {
-      showToast(context, '请先创建错题集');
-      return;
-    }
-    final selected = await showDialog<int>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('加入错题集'),
-        children: [
-          for (final collection in collections)
-            SimpleDialogOption(
-              onPressed: () =>
-                  Navigator.pop(context, (collection['id'] as num?)?.toInt()),
-              child: Text((collection['name'] ?? '未命名错题集').toString()),
-            ),
-        ],
+      body: MistakeV2DetailView(
+        itemId: itemId,
+        custom: custom,
+        fallbackStem: fallbackStem,
       ),
-    );
-    if (selected == null) return;
-    try {
-      await MistakeV2Api.addItemsToCollections(
-        collectionIds: [selected],
-        itemIds: [int.tryParse(widget.itemId) ?? 0],
-      );
-      if (mounted) showToast(context, '已加入错题集');
-    } catch (e) {
-      if (mounted) showToast(context, e.toString());
-    }
-  }
-
-  Widget _questionWebView(String qstPath) {
-    final uri = Uri.parse(ApiClient.instance.resolveUrl(qstPath, null));
-    final url = uri.replace(
-      queryParameters: {...uri.queryParameters, 'showAnalysis': 'true'},
-    );
-    final token = SessionManager.instance.session.token;
-    return InAppWebView(
-      key: ValueKey(_reloadKey),
-      webViewEnvironment: AppWebViewEnvironment.instance,
-      initialUrlRequest: URLRequest(
-        url: WebUri(url.toString()),
-        headers: token.isEmpty ? null : {'Authorization': 'Bearer $token'},
-      ),
-      initialSettings: InAppWebViewSettings(
-        javaScriptEnabled: true,
-        supportZoom: true,
-        transparentBackground: true,
-      ),
-      onReceivedError: (controller, request, error) {
-        if (request.isForMainFrame == true && mounted)
-          setState(() => _error = '题目加载失败：${error.description}');
-      },
-      onReceivedHttpError: (controller, request, response) {
-        if (request.isForMainFrame == true &&
-            (response.statusCode ?? 0) >= 400 &&
-            mounted)
-          setState(() => _error = '题目加载失败（HTTP ${response.statusCode}）');
-      },
     );
   }
 }
