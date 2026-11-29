@@ -1,0 +1,47 @@
+name: Publish site
+description: 重建站点数据，并把 site/ 强制推送到 homepage 分支。
+
+inputs:
+  releases-root:
+    description: 下载与「发布页」链接使用的仓库根地址（GitHub 或自建 Gitea）。
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Build site data
+      shell: bash
+      env:
+        RELEASES_ROOT: ${{ inputs.releases-root }}
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        version=$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)
+        tag="v$version"
+        got=""
+        for _ in $(seq 1 10); do
+          node site/tools/build-data.mjs
+          got=$(node -e "process.stdout.write(require('./site/release.json').tag)")
+          [ "$got" = "$tag" ] && break
+          sleep 15
+        done
+        [ "$got" = "$tag" ] || { echo "::error::站点数据仍是 $got，GitHub Releases 可能还没刷新"; exit 1; }
+        printf "globalThis.ZytbSiteConfig = { releases: '%s' };\n" "$RELEASES_ROOT" > site/assets/config.js
+
+    - name: Push site to the homepage branch
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        version=$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)
+        work=$(mktemp -d)
+        cp site/index.html site/CHANGELOG.md site/release.json "$work"/
+        cp -R site/assets "$work/assets"
+        cd "$work"
+        git init -q -b homepage
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add -A
+        git commit -q -m "site: v${version}"
+        git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" homepage
