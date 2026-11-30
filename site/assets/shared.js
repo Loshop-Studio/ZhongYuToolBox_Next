@@ -8,7 +8,8 @@ globalThis.ZytbSite = (() => {
   const SOURCE = 'https://github.com/Loshop-Studio/ZhongYuToolBox_Next';
   const REPO = (globalThis.ZytbSiteConfig || {}).releases || SOURCE;
   // 一次全部展开，站点上的版本本来就不多。
-  const FIRST_PAGE = 100;
+  const FIRST_PAGE = 6;
+  const PAGE = 12;
   const MAX_STAGGER = 16;
   const TYPE_BY_TITLE = {
     不兼容变更: 'breaking',
@@ -85,6 +86,7 @@ globalThis.ZytbSite = (() => {
       clSearch: '搜索更新内容或版本',
       clLatest: '最新',
       clResults: (e, v) => `${v} 个版本中有 ${e} 条匹配`,
+      clMore: (n) => `显示更早的版本（还有 ${n} 个）`,
       clNone: (q) => `没有与「${q}」相关的更新。`,
       clClear: '清除',
       clEmpty: '仅内部改进。',
@@ -254,5 +256,5 @@ globalThis.ZytbSite = (() => {
     return { html, year };
   }
 
-  return { REPO, SOURCE, FIRST_PAGE, STRINGS, parseChangelog, translate, formatDate, changelogMeta, escapeHtml, timelineHtml };
+  return { REPO, SOURCE, FIRST_PAGE, PAGE, STRINGS, parseChangelog, translate, formatDate, changelogMeta, escapeHtml, timelineHtml };
 })();

@@ -3,7 +3,7 @@
 
   const PLATFORMS = ['windows', 'android', 'ios', 'macos'];
   const PLATFORM_NAMES = { windows: 'Windows', android: 'Android', ios: 'iOS', macos: 'macOS' };
-  const { REPO, FIRST_PAGE, parseChangelog, translate, formatDate, changelogMeta, timelineHtml } = globalThis.ZytbSite;
+  const { REPO, FIRST_PAGE, PAGE, parseChangelog, translate, formatDate, changelogMeta, timelineHtml } = globalThis.ZytbSite;
   const SITE = new URL('..', document.currentScript.src);
 
   const root = document.documentElement;
@@ -394,6 +394,7 @@
         versions.slice(0, state.shown).map((version) => ({ version, groups: version.groups })),
         '',
       );
+      updateMore();
       return;
     }
 
@@ -417,6 +418,26 @@
     if (matches.length) status.replaceChildren(t('clResults', entryCount, matches.length), ' · ', clear);
     else status.replaceChildren(t('clNone', state.query.trim()), ' ', clear);
     appendReleases(timeline, matches, query);
+    updateMore();
+  }
+
+  // 只渲染前几个版本，其余点「显示更早的版本」再追加，避免一次塞几千个节点。
+  function updateMore() {
+    const more = $('#cl-more');
+    const remaining = state.versions.length - state.shown;
+    more.hidden = remaining <= 0 || Boolean(state.query.trim());
+    more.textContent = remaining > 0 ? t('clMore', remaining) : '';
+  }
+
+  function showMore() {
+    const from = state.shown;
+    state.shown = Math.min(state.versions.length, state.shown + PAGE);
+    appendReleases(
+      $('#timeline'),
+      state.versions.slice(from, state.shown).map((version) => ({ version, groups: version.groups })),
+      '',
+    );
+    updateMore();
   }
 
   function revealHash() {
@@ -428,6 +449,10 @@
     }
     const index = state.versions.findIndex((v) => v.tag === tag);
     if (index < 0) return;
+    if (index >= state.shown) {
+      state.shown = Math.min(state.versions.length, Math.ceil((index + 1) / PAGE) * PAGE);
+      renderTimeline();
+    }
     requestAnimationFrame(() => document.getElementById(tag)?.scrollIntoView());
   }
 
@@ -493,6 +518,7 @@
       $('#changelog').scrollIntoView();
     });
     addEventListener('hashchange', revealHash);
+    $('#cl-more').addEventListener('click', showMore);
   }
 
   async function start() {
