@@ -1,6 +1,11 @@
 #include "flutter_window.h"
 
+#include <flutter/method_result_functions.h>
+#include <flutter/standard_method_codec.h>
+
+#include <chrono>
 #include <optional>
+#include <thread>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -26,6 +31,22 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+
+  // Dart 侧 AppExitCoordinator 通过这个通道接收退出请求，并回报收尾完成。
+  app_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "zhongyu_toolbox/app",
+      &flutter::StandardMethodCodec::GetInstance());
+  app_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        if (call.method_name() == "exit") {
+          result->Success();
+          RequestExit();
+          return;
+        }
+        result->NotImplemented();
+      });
 
   tray_available_ = tray_icon_.Add(GetHandle(), kTrayCallbackMessage);
   taskbar_created_message_ = RegisterWindowMessageW(L"TaskbarCreated");
@@ -61,13 +82,40 @@ void FlutterWindow::ShowFromTray() {
   SetForegroundWindow(window);
 }
 
-void FlutterWindow::ExitFromTray() {
-  exit_allowed_ = true;
-  tray_icon_.Remove();
-  HWND window = GetHandle();
-  if (window != nullptr) {
-    PostMessageW(window, WM_CLOSE, 0, 0);
+void FlutterWindow::RequestExit() {
+  if (exit_requested_) {
+    return;
   }
+  exit_requested_ = true;
+  tray_available_ = false;
+  tray_icon_.Remove();
+
+  // 兜底：Dart 侧迟迟不回复（或引擎已经半死）时，2 秒后无条件结束进程。
+  // 退出路径上故意不调用 DestroyWindow，也不析构 FlutterViewController：
+  // 在部分显卡驱动上销毁 ANGLE/D3D11 设备会进入死循环（实测
+  // igd10um64xe.dll 里单线程 100% CPU 空转），进程对象回收不掉，
+  // 任务管理器里就会一直挂着“中育Toolbox”。
+  std::thread([] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2000));
+    ::TerminateProcess(::GetCurrentProcess(), 0);
+  }).detach();
+
+  if (app_channel_ == nullptr) {
+    ::TerminateProcess(::GetCurrentProcess(), 0);
+    return;
+  }
+  // 不管 Dart 侧是成功、报错还是没注册处理器，最后都硬退出。
+  app_channel_->InvokeMethod(
+      "exitRequested", nullptr,
+      std::make_unique<flutter::MethodResultFunctions<flutter::EncodableValue>>(
+          [](const flutter::EncodableValue*) {
+            ::TerminateProcess(::GetCurrentProcess(), 0);
+          },
+          [](const std::string&, const std::string&,
+             const flutter::EncodableValue*) {
+            ::TerminateProcess(::GetCurrentProcess(), 0);
+          },
+          [] { ::TerminateProcess(::GetCurrentProcess(), 0); }));
 }
 
 void FlutterWindow::ShowTrayMenu(HWND window) {
@@ -92,7 +140,7 @@ void FlutterWindow::ShowTrayMenu(HWND window) {
   if (command == kTrayShowCommand) {
     ShowFromTray();
   } else if (command == kTrayExitCommand) {
-    ExitFromTray();
+    RequestExit();
   }
 }
 
@@ -107,26 +155,23 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   if (message == WM_CLOSE) {
-    if (!exit_allowed_ && !tray_available_) {
+    // 退出流程已经在进行（托盘退出 / 系统关机），忽略重复的关闭请求。
+    if (exit_requested_) {
+      return 0;
+    }
+    if (!tray_available_) {
       // 托盘图标创建失败时不能隐藏窗口，否则用户无法再找回。
-      exit_allowed_ = true;
-      tray_icon_.Remove();
-      DestroyWindow(hwnd);
+      RequestExit();
       return 0;
     }
-    if (!exit_allowed_) {
-      // 关闭窗口默认不退出：隐藏到托盘，MCP / 下载 / 登录态继续工作。
-      ShowWindow(hwnd, SW_HIDE);
-      if (!tray_hint_shown_) {
-        tray_hint_shown_ = true;
-        tray_icon_.ShowBalloon(
-            L"中育Toolbox 仍在后台运行",
-            L"双击托盘图标可恢复窗口；右键托盘图标可退出程序。");
-      }
-      return 0;
+    // 关闭窗口默认不退出：隐藏到托盘，MCP / 下载 / 登录态继续工作。
+    ShowWindow(hwnd, SW_HIDE);
+    if (!tray_hint_shown_) {
+      tray_hint_shown_ = true;
+      tray_icon_.ShowBalloon(
+          L"中育Toolbox 仍在后台运行",
+          L"双击托盘图标可恢复窗口；右键托盘图标可退出程序。");
     }
-    tray_icon_.Remove();
-    DestroyWindow(hwnd);
     return 0;
   }
 
@@ -148,9 +193,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
   if (message == WM_ENDSESSION) {
     if (wparam != 0) {
-      exit_allowed_ = true;
-      tray_icon_.Remove();
-      PostMessageW(hwnd, WM_CLOSE, 0, 0);
+      RequestExit();
     }
     return 0;
   }

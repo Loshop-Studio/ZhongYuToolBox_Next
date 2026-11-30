@@ -19,9 +19,11 @@ dependencies:
   pointycastle: ^3.9.1
   path_provider: ^2.1.5
   html: ^0.15.4
+  xml: ^6.6.1
   file_picker: ^8.1.7
   image_picker: ^1.1.2
   archive: ^3.6.1
+  crypto: ^3.0.7
   zy_board_renderer:
     path: packages/zy_board_renderer
   pdf: ^3.11.1
@@ -65,12 +67,22 @@ flutter_launcher_icons:
 
 flutter:
   uses-material-design: true
+  fonts:
+    # 歌词画板「仿 Apple」字体（源项目 lyrics-style-lab 的 Inter + Noto Sans SC）
+    - family: Board Inter
+      fonts:
+        - asset: assets/fonts/board/InterVariable.ttf
+    - family: Board Noto SC
+      fonts:
+        - asset: assets/fonts/board/NotoSansSC.ttf
   assets:
     - assets/icon/icon.png
     - assets/about_theme.aac
     - assets/changelog.json
     - assets/blackbroad.zip
     - assets/splash/splash.png
+    - assets/fonts/board/Inter-OFL.txt
+    - assets/fonts/board/NotoSansSC-OFL.txt
     - assets/pptx/vue.global.prod.js
     - assets/pptx/vue-office-pptx.umd.js
     - assets/note_template/page_router.bin

@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -9,6 +13,8 @@ import '../../core/theme/theme_prefs.dart';
 import '../../core/web/webview_prefs.dart';
 import '../../shared/widgets/common.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
+
+import '../qa/board/video/video_tools.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -22,6 +28,152 @@ class _SettingsPageState extends State<SettingsPage> {
 
   String get _mistakeBookVersion =>
       LocalStore.instance.getString(LocalStore.keyMistakeBookVersion) ?? '';
+
+  Future<void> _editVideoTools() async {
+    final store = LocalStore.instance;
+    final ffmpeg = TextEditingController(
+      text: store.getString(VideoTools.settingsFfmpeg) ?? '',
+    );
+    final ffprobe = TextEditingController(
+      text: store.getString(VideoTools.settingsFfprobe) ?? '',
+    );
+    final resolved = await VideoTools.resolve();
+    if (!mounted) {
+      ffmpeg.dispose();
+      ffprobe.dispose();
+      return;
+    }
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('视频导入工具'),
+        content: SizedBox(
+          width: 520,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: ffmpeg,
+                decoration: InputDecoration(
+                  labelText: 'ffmpeg 路径',
+                  hintText: r'例如 C:\ffmpeg\bin\ffmpeg.exe',
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    tooltip: '选择文件',
+                    icon: const Icon(Icons.folder_open),
+                    onPressed: () async {
+                      final path = await _pickBinary();
+                      if (path != null) ffmpeg.text = path;
+                    },
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ffprobe,
+                decoration: InputDecoration(
+                  labelText: 'ffprobe 路径（可选）',
+                  hintText: '留空时用 ffmpeg 读取时长',
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    tooltip: '选择文件',
+                    icon: const Icon(Icons.folder_open),
+                    onPressed: () async {
+                      final path = await _pickBinary();
+                      if (path != null) ffprobe.text = path;
+                    },
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                resolved == null
+                    ? '当前未检测到可用的 ffmpeg'
+                    : '当前可用：${resolved.ffmpeg}',
+                style: Theme.of(dialogContext).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    final ffmpegValue = ffmpeg.text.trim();
+    final ffprobeValue = ffprobe.text.trim();
+    ffmpeg.dispose();
+    ffprobe.dispose();
+    if (saved != true) return;
+    final ok = await VideoTools.savePaths(
+      ffmpeg: ffmpegValue,
+      ffprobe: ffprobeValue,
+    );
+    if (!mounted) return;
+    showToast(context, ok ? '已保存视频工具路径' : '路径不可用，请检查 ffmpeg');
+  }
+
+  Future<String?> _pickBinary() async {
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.any,
+      dialogTitle: '选择可执行文件',
+    );
+    return result?.files.singleOrNull?.path;
+  }
+
+  /// 查看随身答画板资源日志（每次加载/发送都会记录 ZIP 与快照地址）。
+  Future<void> _showBoardLog() async {
+    final directory = await LocalStore.instance.dataDirectoryPath();
+    final file = File('$directory${Platform.pathSeparator}qa-board.log');
+    if (!mounted) return;
+    if (!await file.exists()) {
+      if (!mounted) return;
+      showToast(context, '还没有画板日志：打开任意问答详情后会自动记录');
+      return;
+    }
+    var text = await file.readAsString();
+    if (text.length > 30000) {
+      text = '…（仅显示最近 30000 字符）\n${text.substring(text.length - 30000)}';
+    }
+    if (!mounted) return;
+    final cleared = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('画板日志'),
+        content: SizedBox(
+          width: 720,
+          height: 460,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              text,
+              style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await file.delete();
+              if (dialogContext.mounted) Navigator.pop(dialogContext, true);
+            },
+            child: const Text('清空'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+    if (cleared == true && mounted) showToast(context, '已清空画板日志');
+  }
 
   Future<void> _chooseMistakeBookVersion() async {
     await LocalStore.instance.init();
@@ -261,6 +413,26 @@ class _SettingsPageState extends State<SettingsPage> {
                 subtitle: const Text('导入、启用或卸载高权限插件'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push('/plugins'),
+              ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.receipt_long_outlined),
+                title: const Text('画板日志'),
+                subtitle: const Text('随身答详情加载/发送时的画板 ZIP 与快照地址'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _showBoardLog,
+              ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.movie_filter_outlined),
+                title: const Text('视频导入工具'),
+                subtitle: Text(
+                  Platform.isIOS
+                      ? 'iOS 暂不支持视频导入'
+                      : '指定 ffmpeg / ffprobe 路径（视频导入与音轨处理）',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: Platform.isIOS || kIsWeb ? null : _editVideoTools,
               ),
               const Divider(),
               ListTile(

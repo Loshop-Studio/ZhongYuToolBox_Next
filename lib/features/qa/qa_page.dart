@@ -27,6 +27,8 @@ import 'qa_session_card.dart';
 import 'qa_unread_store.dart';
 import 'quora_board_upload.dart';
 import 'ask_question_picker.dart';
+import 'board/music/music_compose_page.dart';
+import 'board/video/video_compose_page.dart';
 import 'board_editor_page.dart';
 
 /// 随身答列表（复刻 QuoraView：领域 / 学科 / 关键词 / 时间 / 关注筛选 + 滚动懒加载）
@@ -330,6 +332,16 @@ class _QaPageState extends State<QaPage> {
                         icon: Icons.image_search,
                         onSelected: _startImageSearch,
                       ),
+                      FabMenuItem(
+                        label: '导入音乐提问',
+                        icon: Icons.music_note,
+                        onSelected: _startMusicQuestion,
+                      ),
+                      FabMenuItem(
+                        label: '导入视频提问',
+                        icon: Icons.movie_outlined,
+                        onSelected: _startVideoQuestion,
+                      ),
                       for (final action in actions)
                         FabMenuItem(
                           label: action.action.label,
@@ -508,6 +520,62 @@ class _QaPageState extends State<QaPage> {
       snapshot: files.pngUrl,
       summary: selection.summary,
     );
+  }
+
+  /// 以音乐画板发起提问：选课程 → 生成画板 → CreateSession。
+  Future<void> _startMusicQuestion() async {
+    final selection = await showAskQuestionPicker(context);
+    if (selection == null || !mounted) return;
+    final created = await Navigator.of(context, rootNavigator: true).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => MusicComposePage(
+          sessionId: selection.course.id,
+          submit: BoardSubmitRequest(
+            label: '提交',
+            onSubmit: (zip, png) => _submitQuestion(selection, zip, png),
+          ),
+        ),
+      ),
+    );
+    if (created != true || !mounted) return;
+    await _reload();
+    unawaited(QaUnreadStore.instance.refresh());
+  }
+
+  /// 以视频画板发起提问：第一段创建会话，其余分段按顺序回复同一条会话。
+  Future<void> _startVideoQuestion() async {
+    final selection = await showAskQuestionPicker(context);
+    if (selection == null || !mounted) return;
+    String? sessionId;
+    final sent = await Navigator.of(context, rootNavigator: true).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => VideoComposePage(
+          sessionId: selection.course.id,
+          send: (content, snapshot) async {
+            if (sessionId == null) {
+              sessionId = await QuoraApi.createSession(
+                courseId: selection.course.id,
+                content: content,
+                snapshot: snapshot,
+                summary: selection.summary,
+              );
+            } else {
+              await QuoraApi.addMessage(
+                content: content,
+                sessionId: sessionId!,
+                snapshot: snapshot,
+              );
+            }
+          },
+        ),
+      ),
+    );
+    if (sent != true || !mounted) return;
+    await _reload();
+    if (sessionId != null && mounted) {
+      await context.push('/qa/$sessionId');
+    }
+    unawaited(QaUnreadStore.instance.refresh());
   }
 
   Future<void> _startImageSearch() async {

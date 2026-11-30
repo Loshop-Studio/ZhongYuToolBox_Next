@@ -20,7 +20,10 @@ import '../../shared/widgets/fab_menu.dart';
 import '../../shared/widgets/image_preview.dart';
 import '../../shared/widgets/plugin_actions.dart';
 import '../../shared/widgets/user_avatar.dart';
+import 'board/music/music_compose_page.dart';
+import 'board/video/video_compose_page.dart';
 import 'board_editor_page.dart';
+import 'qa_board_log.dart';
 import 'quora_board_upload.dart';
 
 /// 从图片搜索/收藏列表进入详情时携带的收藏状态与回调。
@@ -128,8 +131,57 @@ class _QaDetailPageState extends State<QaDetailPage> {
     if (mounted) showToast(context, '回复已发送');
   }
 
+  /// 音乐画板：音频 + 歌词 → 原生画板 → AddMessage。
+  Future<void> _startMusicBoard() async {
+    final result = await Navigator.of(context, rootNavigator: true).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => MusicComposePage(
+          sessionId: widget.sessionId,
+          submit: BoardSubmitRequest(label: '发送', onSubmit: _submitReply),
+        ),
+      ),
+    );
+    if (result == true && mounted) {
+      await _load();
+    }
+  }
+
+  /// 视频画板：本地视频 → 按 10 分钟分段 → 逐段上传并发送。
+  Future<void> _startVideoBoard() async {
+    final result = await Navigator.of(context, rootNavigator: true).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => VideoComposePage(
+          sessionId: widget.sessionId,
+          send: (content, snapshot) async {
+            unawaited(
+              QaBoardLog.line(
+                'send',
+                'session=${widget.sessionId} videoZip=$content snapshot=$snapshot',
+              ),
+            );
+            await QuoraApi.addMessage(
+              content: content,
+              sessionId: widget.sessionId,
+              snapshot: snapshot,
+            );
+          },
+        ),
+      ),
+    );
+    if (result == true && mounted) {
+      await _load();
+    }
+  }
+
   Future<String> _submitReply(Uint8List zip, Uint8List png) async {
     final files = await QuoraBoardUpload.upload(zip, png);
+    unawaited(
+      QaBoardLog.line(
+        'send',
+        'session=${widget.sessionId} zip=${files.zipUrl} '
+            'snapshot=${files.pngUrl} bytes=${zip.length}',
+      ),
+    );
     await QuoraApi.addMessage(
       content: files.zipUrl,
       sessionId: widget.sessionId,
@@ -182,6 +234,20 @@ class _QaDetailPageState extends State<QaDetailPage> {
     });
     try {
       final messages = await QuoraApi.getMessages(widget.sessionId);
+      // 排查用：把每条消息的画板 ZIP / 快照地址写进日志（数据目录 qa-board.log）。
+      unawaited(
+        QaBoardLog.loadedMessages(
+          widget.sessionId,
+          messages.map(
+            (message) => (
+              id: message.id,
+              userName: message.userName,
+              content: message.content,
+              snapshot: message.snapshot,
+            ),
+          ),
+        ),
+      );
       if (!mounted) return;
       setState(() {
         _messages = messages;
@@ -286,6 +352,16 @@ class _QaDetailPageState extends State<QaDetailPage> {
                   label: '回复',
                   icon: Icons.reply,
                   onSelected: _startReply,
+                ),
+                FabMenuItem(
+                  label: '导入音乐',
+                  icon: Icons.music_note,
+                  onSelected: _startMusicBoard,
+                ),
+                FabMenuItem(
+                  label: '导入视频',
+                  icon: Icons.movie_outlined,
+                  onSelected: _startVideoBoard,
                 ),
               ],
             ),

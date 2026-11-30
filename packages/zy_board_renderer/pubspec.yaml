@@ -42,3 +42,9 @@ flutter:
     - family: HarmonyOS Sans SC
       fonts:
         - asset: assets/fonts/HarmonyOS-Sans/HarmonyOS_Sans_SC/HarmonyOS_Sans_SC_Regular.ttf
+          weight: 400
+        # 音乐画板需要 Medium/Bold 两种字重（源项目按字重加载不同 TTF）。
+        - asset: assets/fonts/HarmonyOS-Sans/HarmonyOS_Sans_SC/HarmonyOS_Sans_SC_Medium.ttf
+          weight: 500
+        - asset: assets/fonts/HarmonyOS-Sans/HarmonyOS_Sans_SC/HarmonyOS_Sans_SC_Bold.ttf
+          weight: 700

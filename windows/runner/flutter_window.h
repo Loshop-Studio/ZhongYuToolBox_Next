@@ -2,7 +2,9 @@
 #define RUNNER_FLUTTER_WINDOW_H_
 
 #include <flutter/dart_project.h>
+#include <flutter/encodable_value.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
 
 #include <memory>
 
@@ -30,7 +32,10 @@ class FlutterWindow : public Win32Window {
 
   void ShowFromTray();
   void ShowTrayMenu(HWND window);
-  void ExitFromTray();
+
+  // 退出统一走这里：先让 Dart 侧收尾，再硬退出进程。
+  // 不能走 DestroyWindow -> 引擎析构的优雅路径，原因见 flutter_window.cpp。
+  void RequestExit();
 
   // The project to run.
   flutter::DartProject project_;
@@ -38,10 +43,13 @@ class FlutterWindow : public Win32Window {
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
 
+  // 与 Dart 侧 AppExitCoordinator 通信的通道（zhongyu_toolbox/app）。
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> app_channel_;
+
   TrayIcon tray_icon_;
   UINT taskbar_created_message_ = 0;
   bool tray_available_ = false;
-  bool exit_allowed_ = false;
+  bool exit_requested_ = false;
   bool tray_hint_shown_ = false;
 };
 

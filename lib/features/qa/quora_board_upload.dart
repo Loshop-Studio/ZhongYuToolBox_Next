@@ -35,6 +35,35 @@ class QuoraBoardUpload {
     return QuoraBoardUpload(zipUrl: zipUrl, pngUrl: pngUrl);
   }
 
+  /// 视频画板 ZIP 已在磁盘上（可能数百 MB），只上传预览图走内存。
+  static Future<QuoraBoardUpload> uploadPaths({
+    required String zipPath,
+    required Uint8List png,
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    final userId = await OssApi.fetchUserId();
+    final stamped = await WatermarkService.stampImage(
+      png,
+      fileName: 'video-board.png',
+      userId: userId,
+    );
+    final zipUrl = await OssApi.uploadFilePath(
+      path: zipPath,
+      fileName: '${_name()}.zip',
+      userId: userId,
+      fc: 'quora_v2',
+      mime: 'application/zip',
+      onProgress: onProgress,
+    );
+    final pngUrl = await OssApi.uploadBytes(
+      bytes: stamped.bytes,
+      fileName: '${_name()}.${stamped.extension}',
+      userId: userId,
+      fc: 'quora_v2',
+      mime: stamped.mime,
+    );
+    return QuoraBoardUpload(zipUrl: zipUrl, pngUrl: pngUrl);
+  }
   static String _name() =>
       OssApi.generateNonce().replaceAll('-', '').toLowerCase();
 }

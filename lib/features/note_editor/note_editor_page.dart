@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/lifecycle/app_exit.dart';
 import '../../core/util/file_saver.dart';
 import '../resources/cloud_note_local_preview_page.dart';
 import 'mdb/note_mdb_exporter.dart';
@@ -57,6 +58,8 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
   void initState() {
     super.initState();
     _savedFileId = widget.initialFileId;
+    // 托盘退出时别把正在保存（含上传云端）的笔记截断。
+    AppExitCoordinator.instance.register(_flushBeforeExit);
     final path = widget.notePath;
     if (path != null && path.isNotEmpty) {
       _loadExisting(path);
@@ -83,8 +86,16 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
 
   @override
   void dispose() {
+    AppExitCoordinator.instance.unregister(_flushBeforeExit);
     _controller.dispose();
     super.dispose();
+  }
+
+  /// 退出前等在进行中的保存/上传结束；协调器有 900ms 超时兜底。
+  Future<void> _flushBeforeExit() async {
+    while (_saving) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
   }
 
   static String? _fileIdFromNotePath(String path) {

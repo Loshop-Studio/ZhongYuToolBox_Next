@@ -189,6 +189,62 @@ class OssApi {
     return url;
   }
 
+  /// 上传本地文件（视频画板 ZIP 可能数百 MB，避免整文件常驻内存）。
+  static Future<String> uploadFilePath({
+    required String path,
+    required String fileName,
+    required String userId,
+    required String fc,
+    String mime = 'application/octet-stream',
+    void Function(int sent, int total)? onProgress,
+  }) async {
+    final file = File(path);
+    final length = await file.length();
+    final nonce = generateNonce();
+    final credential = await generateStsToken(userId, fc, nonce);
+    final remoteFile = '$fc/$_fr/$userId/${_dateFolder()}/$nonce/$fileName';
+    final bucket = credential.bucket.isNotEmpty
+        ? credential.bucket
+        : (credential.endpoint.contains('//')
+            ? credential.endpoint.split('//').last.split('.').first
+            : 'ezy-sxz');
+    final endpoint = credential.endpoint.isNotEmpty
+        ? credential.endpoint
+        : 'https://$bucket.${credential.region}.aliyuncs.com';
+    final url = '${endpoint.replaceAll(RegExp(r'/+$'), '')}/$remoteFile';
+    final date = HttpDate.format(DateTime.now().toUtc());
+    final canonical = [
+      'PUT',
+      '',
+      mime,
+      date,
+      'x-oss-security-token:${credential.securityToken}',
+      '/$bucket/$remoteFile',
+    ].join('\n');
+    final signature = _hmacSha1Base64(canonical, credential.accessKeySecret);
+    final dio = Dio(BaseOptions(validateStatus: (_) => true));
+    final response = await dio.put<dynamic>(
+      url,
+      data: file.openRead(),
+      onSendProgress: onProgress,
+      options: Options(
+        method: 'PUT',
+        headers: {
+          'Date': date,
+          'Content-Type': mime,
+          'Content-Length': length,
+          'x-oss-security-token': credential.securityToken,
+          'Authorization': 'OSS ${credential.accessKeyId}:$signature',
+        },
+        responseType: ResponseType.plain,
+      ),
+    );
+    final status = response.statusCode ?? 0;
+    if (status < 200 || status >= 300) {
+      throw ApiException('OSS 上传失败($status)');
+    }
+    return url;
+  }
   /// 当前登录用户 ID
   static Future<String> fetchUserId() async {
     final data = await ApiClient.instance

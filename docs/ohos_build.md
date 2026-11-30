@@ -106,7 +106,7 @@ flutter create --platforms ohos --org org.zykj .
 
 | 依赖 | 问题 | 处理 |
 | --- | --- | --- |
-| `objectbox` + `objectbox_flutter_libs` | 适配列表里**完全没有**，ObjectBox 无 OHOS 原生库 | 只被 `features/note_editor/mdb/note_mdb_exporter.dart`、`note_mdb_model.dart` 用到（解析旧笔记 `data.mdb`）。**条件导入**：ohos 上返回“暂不支持”，或改用 `sqlite3` 重写导出 |
+| `objectbox` + `objectbox_flutter_libs` | 适配列表里**完全没有**，ObjectBox 无 OHOS 原生库 | 只被 `features/note_editor/mdb/`（`note_mdb_model.dart` / `note_mdb.g.dart`）用到，是解析旧笔记 `data.mdb` 的独立功能。① 最快：包一层 `try/catch` 做**运行时降级**（ohos 上打开失败就提示“不支持导出”）；② 彻底：改用 `sqlite3` 重写导出。**注意不能用条件导入**——鸿蒙上 `dart.library.io` 同样为 `true`，条件导入区分不了 ohos 与 io 平台 |
 | `media_kit_video` / `media_kit_libs_*` | 只有 3.27 列 ✓，3.35 没有原生库 | 视频：换 `video_player`（CPF 适配）；音频：换 `just_audio` / `audioplayers`（均已适配） |
 | `win32_registry` | 纯 Windows 用 | 已被 `Platform.isWindows` 包住，ohos 上不执行即可，确保导入路径不触发 `DynamicLibrary.open` |
 

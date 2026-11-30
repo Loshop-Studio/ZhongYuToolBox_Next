@@ -13,11 +13,20 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     companion object {
         private const val MCP_CHANNEL = "cn.com.loshop.zhongyu_toolbox/mcp_foreground"
+        private const val VIDEO_CHANNEL = "cn.com.loshop.zhongyu_toolbox/video"
         private const val NOTIFICATION_REQUEST_CODE = 9301
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val videoChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            VIDEO_CHANNEL,
+        )
+        val videoBridge = VideoBoardBridge(videoChannel)
+        videoChannel.setMethodCallHandler { call, result ->
+            videoBridge.handle(call, result)
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             MCP_CHANNEL,
