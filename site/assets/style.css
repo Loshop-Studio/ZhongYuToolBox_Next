@@ -394,20 +394,20 @@ p {
 }
 
 /* Material's state layer: each control names its fill and the content color laid over it on hover and press. */
-:where(.brand, .seg, .release-tag, .cta, .file, .go, .copy, .feat) {
+:where(.brand, .seg, .release-tag, .cta, .file, .go, .copy, .feat, .more) {
   --state: 0%;
   background-color: color-mix(in srgb, var(--on) var(--state), var(--fill));
   transition: background-color 0.2s, color 0.2s, border-radius 0.4s var(--spring);
 }
 
 @media (hover: hover) {
-  :where(.brand, .seg, .release-tag, .cta, .file, .copy, .feat):hover,
+  :where(.brand, .seg, .release-tag, .cta, .file, .copy, .feat, .more):hover,
   .file:hover .go {
     --state: 8%;
   }
 }
 
-:where(.brand, .seg, .release-tag, .cta, .file, .copy, .feat):active,
+:where(.brand, .seg, .release-tag, .cta, .file, .copy, .feat, .more):active,
 .file:active .go {
   --state: 10%;
 }
@@ -784,6 +784,33 @@ p {
   max-width: 34em;
   font-family: var(--sans);
   font-size: 13px;
+}
+
+/* 首屏的次要入口：使用说明在飞书文档里。 */
+.cta-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.cta-help svg {
+  flex: none;
+  transition: translate 0.3s var(--spring);
+}
+
+.cta-help:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+
+.cta-help:hover svg {
+  translate: 2px -2px;
 }
 
 .scroll-hint {
@@ -1267,6 +1294,27 @@ kbd {
 
 .cl-status a {
   text-underline-offset: 3px;
+}
+
+/* 「显示更早的版本」：一次只追加 PAGE 个版本。 */
+.more {
+  --fill: var(--card);
+  --on: var(--on-surface);
+  display: block;
+  height: 48px;
+  margin-top: 32px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 24px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.more:active {
+  border-radius: 14px;
 }
 
 .year {

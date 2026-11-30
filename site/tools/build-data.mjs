@@ -44,17 +44,53 @@ const tidy = (line) =>
     .replace(/([\u4e00-\u9fff])([A-Za-z0-9])/g, '$1 $2')
     .replace(/([A-Za-z0-9])([\u4e00-\u9fff])/g, '$1 $2');
 
+// 分节标题：整行就是这几个词（可带冒号、## 或 **…**）时切换分组，本身不算条目。
+const SECTION_NAMES = new Map([
+  ['新功能', 'feat'],
+  ['新增', 'feat'],
+  ['功能', 'feat'],
+  ['问题修复', 'fix'],
+  ['修复', 'fix'],
+  ['bug 修复', 'fix'],
+  ['bug修复', 'fix'],
+  ['性能', 'perf'],
+  ['优化', 'perf'],
+  ['其它', 'other'],
+  ['其他', 'other'],
+  ['不兼容变更', 'other'],
+]);
+
+function sectionOf(line) {
+  const bare = line
+    .replace(/^#{1,6}\s*/, '')
+    .replace(/^\*\*(.+)\*\*$/, '$1')
+    .replace(/[：:]\s*$/, '')
+    .trim()
+    .toLowerCase();
+  return SECTION_NAMES.get(bare) || null;
+}
+
+// 没有结构的发布说明，靠「分节标题 + 行首动词」两级判断：
+//   1. 遇到「新功能 / 问题修复 / 性能 / 其它」这类整行，切换当前分组；
+//   2. 行首是 修复 / 优化 / 增加 之类的动词时按动词归类（动词比作者手写的分组更可信）；
+//   3. 都不匹配，就跟随当前分组，没有分组才落到「其它」。
 function toChanges(html) {
   const groups = { feat: [], fix: [], perf: [], other: [] };
+  let section = null;
   for (const raw of stripTags(html).split('\n')) {
     const line = tidy(raw.trim().replace(/^[-*]\s+/, ''));
     if (!line) continue;
+    const heading = sectionOf(line);
+    if (heading) {
+      section = heading;
+      continue;
+    }
     // “1.3.1更新内容：”这类小标题只用来分节，本身不进列表。
     if (/^[^，。；]{0,30}[：:]$/.test(line)) continue;
     if (FIX.test(line)) groups.fix.push(line);
     else if (PERF.test(line)) groups.perf.push(line);
     else if (FEAT.test(line)) groups.feat.push(line);
-    else groups.other.push(line);
+    else groups[section || 'other'].push(line);
   }
   return groups;
 }
@@ -71,7 +107,7 @@ async function get(url) {
 }
 
 async function main() {
-  const list = await get(`https://api.github.com/repos/${REPO}/releases?per_page=20`);
+  const list = await get(`https://api.github.com/repos/${REPO}/releases?per_page=100`);
   const releases = list
     .filter((item) => item.tag_name && !item.draft)
     .map((item) => ({
@@ -116,7 +152,12 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+const invoked = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (invoked) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
+
+export { toChanges, sectionOf };
