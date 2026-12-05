@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -17,6 +18,7 @@ class MainActivity : FlutterActivity() {
         private const val MCP_CHANNEL = "cn.com.loshop.zhongyu_toolbox/mcp_foreground"
         private const val VIDEO_CHANNEL = "cn.com.loshop.zhongyu_toolbox/video"
         private const val APP_CHANNEL = "zhongyu_toolbox/app"
+        private const val APP_TAG = "TBToolbox"
         private const val NOTIFICATION_REQUEST_CODE = 9301
     }
 
@@ -43,9 +45,11 @@ class MainActivity : FlutterActivity() {
                 "installApk" -> {
                     val path = call.argument<String>("path") ?: ""
                     try {
+                        Log.i(APP_TAG, "installApk request: $path")
                         installApk(path)
                         result.success(true)
                     } catch (error: Exception) {
+                        Log.e(APP_TAG, "installApk failed: ${error.message}", error)
                         result.error(
                             "install_failed",
                             error.message ?: error.toString(),
@@ -164,11 +168,13 @@ class MainActivity : FlutterActivity() {
         if (!file.exists() || file.length() == 0L) {
             throw IllegalArgumentException("更新包不存在或为空：$path")
         }
+        Log.i(APP_TAG, "apk size=${file.length()}")
 
         // Android 8+ 必须允许本应用「安装未知应用」，否则系统会直接拒绝且没有任何提示
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !packageManager.canRequestPackageInstalls()
         ) {
+            Log.w(APP_TAG, "canRequestPackageInstalls=false，跳转授权页")
             try {
                 startActivity(
                     Intent(
@@ -185,6 +191,7 @@ class MainActivity : FlutterActivity() {
         }
 
         val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        Log.i(APP_TAG, "install uri=$uri")
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

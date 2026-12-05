@@ -411,70 +411,172 @@ class MistakeCollectionList extends StatelessWidget {
   }
 }
 
-/// 移动端长按：底部抽屉。
+/// 编辑一条错题（拉取详情后打开编辑表单），返回是否保存成功。
+Future<bool> editMistakeItem(BuildContext context, MistakeItemV2 item) async {
+  final id = int.tryParse(item.id) ?? 0;
+  if (id <= 0) return false;
+  try {
+    final detail = await MistakeV2Api.getDetail(item.id, custom: item.isCustom);
+    if (!context.mounted) return false;
+    if (detail == null) {
+      showToast(context, '加载错题详情失败');
+      return false;
+    }
+    return showEditMistake(
+      context,
+      detail: detail,
+      custom: item.isCustom,
+      itemId: id,
+      topicId: (item.raw['topicId'] as num?)?.toInt(),
+      title: item.title,
+    );
+  } catch (e) {
+    if (context.mounted) showToast(context, e.toString());
+    return false;
+  }
+}
+
+/// 删除一条错题（会从所有错题集移除），返回是否删除成功。
+Future<bool> deleteMistakeItem(BuildContext context, MistakeItemV2 item) async {
+  final bookId = (item.raw['bookId'] as num?)?.toInt() ?? 0;
+  final id = int.tryParse(item.id) ?? 0;
+  if (bookId <= 0 || id <= 0) return false;
+  final confirmed = await confirmDialog(
+    context,
+    title: '删除错题',
+    content: '删除后会从所有错题集移除，且无法恢复。',
+    confirmText: '删除',
+    danger: true,
+  );
+  if (!confirmed || !context.mounted) return false;
+  try {
+    await MistakeV2Api.removeMistakeItems(bookId: bookId, itemIds: [id]);
+    if (context.mounted) showToast(context, '错题已删除');
+    return true;
+  } catch (e) {
+    if (context.mounted) showToast(context, e.toString());
+    return false;
+  }
+}
+
+Future<void> _handleMistakeItemAction(
+  BuildContext context,
+  MistakeItemV2 item,
+  String action, {
+  required VoidCallback onOpen,
+  required Future<void> Function() onChanged,
+  Future<bool> Function()? onRemoveFromCollection,
+}) async {
+  if (action == 'open') {
+    onOpen();
+    return;
+  }
+  if (action == 'edit') {
+    final updated = await editMistakeItem(context, item);
+    if (updated) await onChanged();
+    return;
+  }
+  if (action == 'add') {
+    await addMistakeItemToCollection(context, item.id, custom: item.isCustom);
+    return;
+  }
+  if (action == 'remove') {
+    final removed = await onRemoveFromCollection?.call() ?? false;
+    if (removed) await onChanged();
+    return;
+  }
+  if (action == 'delete') {
+    final removed = await deleteMistakeItem(context, item);
+    if (removed) await onChanged();
+  }
+}
+
+/// 移动端长按：底部抽屉（详情 / 编辑 / 加入错题集 / 移出 / 删除）。
 Future<void> showMistakeItemSheet(
   BuildContext context,
   MistakeItemV2 item, {
   required VoidCallback onOpen,
-  required VoidCallback onRemove,
+  required Future<void> Function() onChanged,
+  Future<bool> Function()? onRemoveFromCollection,
 }) {
   return showModalBottomSheet<void>(
     context: context,
     useRootNavigator: true,
     showDragHandle: true,
-    builder: (sheetContext) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                item.displayTitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(
-                  sheetContext,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+    builder: (sheetContext) {
+      final scheme = Theme.of(sheetContext).colorScheme;
+      void run(String action) {
+        Navigator.pop(sheetContext);
+        _handleMistakeItemAction(
+          context,
+          item,
+          action,
+          onOpen: onOpen,
+          onChanged: onChanged,
+          onRemoveFromCollection: onRemoveFromCollection,
+        );
+      }
+
+      return SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  item.displayTitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(sheetContext).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             ),
-          ),
-          ListTile(
-            leading: const Icon(Icons.open_in_new),
-            title: const Text('查看详情'),
-            onTap: () {
-              Navigator.pop(sheetContext);
-              onOpen();
-            },
-          ),
-          ListTile(
-            leading: Icon(
-              Icons.delete_outline,
-              color: Theme.of(sheetContext).colorScheme.error,
+            ListTile(
+              leading: const Icon(Icons.open_in_new),
+              title: const Text('查看详情'),
+              onTap: () => run('open'),
             ),
-            title: Text(
-              '移出错题集',
-              style: TextStyle(color: Theme.of(sheetContext).colorScheme.error),
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('编辑错题'),
+              onTap: () => run('edit'),
             ),
-            onTap: () {
-              Navigator.pop(sheetContext);
-              onRemove();
-            },
-          ),
-          const SizedBox(height: 8),
-        ],
-      ),
-    ),
+            ListTile(
+              leading: const Icon(Icons.create_new_folder_outlined),
+              title: const Text('加入错题集'),
+              onTap: () => run('add'),
+            ),
+            if (onRemoveFromCollection != null)
+              ListTile(
+                leading: const Icon(Icons.playlist_remove),
+                title: const Text('移出错题集'),
+                onTap: () => run('remove'),
+              ),
+            ListTile(
+              leading: Icon(Icons.delete_outline, color: scheme.error),
+              title: Text('删除错题', style: TextStyle(color: scheme.error)),
+              onTap: () => run('delete'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      );
+    },
   );
 }
 
 /// 桌面端右键：在指针处弹菜单。
 Future<void> showMistakeItemContextMenu(
   BuildContext context,
-  Offset position, {
+  Offset position,
+  MistakeItemV2 item, {
   required VoidCallback onOpen,
-  required VoidCallback onRemove,
+  required Future<void> Function() onChanged,
+  Future<bool> Function()? onRemoveFromCollection,
 }) async {
   final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
   if (overlay == null) return;
@@ -498,21 +600,58 @@ Future<void> showMistakeItemContextMenu(
           ],
         ),
       ),
+      const PopupMenuItem<String>(
+        value: 'edit',
+        child: Row(
+          children: [
+            Icon(Icons.edit_outlined, size: 18),
+            SizedBox(width: 12),
+            Text('编辑错题'),
+          ],
+        ),
+      ),
+      const PopupMenuItem<String>(
+        value: 'add',
+        child: Row(
+          children: [
+            Icon(Icons.create_new_folder_outlined, size: 18),
+            SizedBox(width: 12),
+            Text('加入错题集'),
+          ],
+        ),
+      ),
+      if (onRemoveFromCollection != null)
+        const PopupMenuItem<String>(
+          value: 'remove',
+          child: Row(
+            children: [
+              Icon(Icons.playlist_remove, size: 18),
+              SizedBox(width: 12),
+              Text('移出错题集'),
+            ],
+          ),
+        ),
       PopupMenuItem<String>(
-        value: 'remove',
+        value: 'delete',
         child: Row(
           children: [
             Icon(Icons.delete_outline, size: 18, color: scheme.error),
             const SizedBox(width: 12),
-            Text('移出错题集', style: TextStyle(color: scheme.error)),
+            Text('删除错题', style: TextStyle(color: scheme.error)),
           ],
         ),
       ),
     ],
   );
-  if (!context.mounted) return;
-  if (selected == 'open') onOpen();
-  if (selected == 'remove') onRemove();
+  if (!context.mounted || selected == null) return;
+  await _handleMistakeItemAction(
+    context,
+    item,
+    selected,
+    onOpen: onOpen,
+    onChanged: onChanged,
+    onRemoveFromCollection: onRemoveFromCollection,
+  );
 }
 
 /// 移出错题集：确认后调用接口（或测试注入的删除器），返回是否已移除。

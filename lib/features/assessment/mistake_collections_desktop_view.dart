@@ -142,19 +142,26 @@ class _MistakeCollectionsDesktopViewState
     if (created && mounted) await _loadCollections();
   }
 
-  Future<void> _removeItem(MistakeItemV2 item) async {
+  Future<bool> _removeItem(MistakeItemV2 item) async {
     final collection = _collection;
     final id = _collectionId(collection);
-    if (collection == null || id == null) return;
-    final removed = await removeMistakeFromCollection(
+    if (collection == null || id == null) return false;
+    return removeMistakeFromCollection(
       context,
       collectionId: id,
       item: item,
       removeItem: widget.removeItem,
     );
-    if (!removed || !mounted) return;
-    if (_item?.id == item.id) setState(() => _item = null);
-    await _loadItems(collection);
+  }
+
+  Future<void> _reloadAfterChange() async {
+    final collection = _collection;
+    if (collection != null) await _loadItems(collection);
+    if (!mounted) return;
+    final current = _item;
+    if (current != null && !_items.any((row) => row.id == current.id)) {
+      setState(() => _item = null);
+    }
   }
 
   void _openItem(MistakeItemV2 item) {
@@ -172,7 +179,8 @@ class _MistakeCollectionsDesktopViewState
       context,
       item,
       onOpen: () => _openItem(item),
-      onRemove: () => _removeItem(item),
+      onChanged: _reloadAfterChange,
+      onRemoveFromCollection: () => _removeItem(item),
     );
   }
 
@@ -180,8 +188,10 @@ class _MistakeCollectionsDesktopViewState
     showMistakeItemContextMenu(
       context,
       position,
+      item,
       onOpen: () => _openItem(item),
-      onRemove: () => _removeItem(item),
+      onChanged: _reloadAfterChange,
+      onRemoveFromCollection: () => _removeItem(item),
     );
   }
 

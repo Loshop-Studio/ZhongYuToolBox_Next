@@ -230,6 +230,24 @@ class MistakeV2Api {
     return (data['result'] as num?)?.toInt() ?? 0;
   }
 
+  /// 删除错题（会从所有错题集移除，不可恢复）。
+  static Future<void> removeMistakeItems({
+    required int bookId,
+    required List<int> itemIds,
+  }) async {
+    if (bookId <= 0 || itemIds.isEmpty) return;
+    final data = await ApiClient.instance.request(
+      '/api/services/app/MistakeBook/MultiRemoveMistakeItemsAsync',
+      method: 'POST',
+      data: jsonEncode({'bookId': bookId, 'itemIds': itemIds}),
+    );
+    if (data is Map && data['success'] == false) {
+      final error = data['error'];
+      final message = error is Map ? error['message'] : null;
+      throw ApiException((message ?? '删除错题失败').toString());
+    }
+  }
+
   static Future<Map<String, dynamic>?> getDetail(
     String itemId, {
     required bool custom,

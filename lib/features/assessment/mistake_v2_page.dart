@@ -153,6 +153,10 @@ class _MistakeV2PageState extends State<MistakeV2Page>
         _items = result.items;
         _total = result.total;
         _loading = false;
+        if (_selectedItem != null &&
+            !result.items.any((row) => row.id == _selectedItem!.id)) {
+          _selectedItem = null;
+        }
       });
       _scheduleAutoLoad();
     } catch (e) {
@@ -226,6 +230,31 @@ class _MistakeV2PageState extends State<MistakeV2Page>
     if (!mounted) return;
     await context.push('/mistake-v2/item/$id?custom=true');
     if (mounted) await _load();
+  }
+
+  void _showAllItemSheet(MistakeItemV2 item) {
+    showMistakeItemSheet(
+      context,
+      item,
+      onOpen: () {
+        if (context.isDesktopLayout) {
+          setState(() => _selectedItem = item);
+        } else {
+          _openMistake(context, item);
+        }
+      },
+      onChanged: _load,
+    );
+  }
+
+  void _showAllItemMenu(Offset position, MistakeItemV2 item) {
+    showMistakeItemContextMenu(
+      context,
+      position,
+      item,
+      onOpen: () => setState(() => _selectedItem = item),
+      onChanged: _load,
+    );
   }
 
   @override
@@ -371,6 +400,8 @@ class _MistakeV2PageState extends State<MistakeV2Page>
             }
             _openMistake(context, item);
           },
+          onLongPress: () => _showAllItemSheet(item),
+          onSecondaryTap: (position) => _showAllItemMenu(position, item),
         );
       },
     );
@@ -607,14 +638,13 @@ class _MistakeCollectionItemsPageState
     }
   }
 
-  Future<void> _remove(MistakeItemV2 item) async {
-    final removed = await removeMistakeFromCollection(
+  Future<bool> _remove(MistakeItemV2 item) async {
+    return removeMistakeFromCollection(
       context,
       collectionId: _collectionId,
       item: item,
       removeItem: widget.removeItemHandler,
     );
-    if (removed && mounted) await _load();
   }
 
   void _showSheet(MistakeItemV2 item) {
@@ -622,7 +652,8 @@ class _MistakeCollectionItemsPageState
       context,
       item,
       onOpen: () => _openMistake(context, item),
-      onRemove: () => _remove(item),
+      onChanged: _load,
+      onRemoveFromCollection: () => _remove(item),
     );
   }
 
@@ -630,8 +661,10 @@ class _MistakeCollectionItemsPageState
     showMistakeItemContextMenu(
       context,
       position,
+      item,
       onOpen: () => _openMistake(context, item),
-      onRemove: () => _remove(item),
+      onChanged: _load,
+      onRemoveFromCollection: () => _remove(item),
     );
   }
 
