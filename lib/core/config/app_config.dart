@@ -3,7 +3,7 @@ class AppConfig {
   AppConfig._();
 
   static const String appName = '中育Toolbox';
-  static const String appVersion = '9.9.9';
+  static const String appVersion = '1.4.1';
 
   /// 更新通道：stable / dev（由构建参数注入，运行时不可切换）
   static const String channel = String.fromEnvironment(
