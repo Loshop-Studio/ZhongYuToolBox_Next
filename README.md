@@ -30,6 +30,12 @@ lib/
   shared/      widgets
 ```
 
+## 分支约定
+
+- `dev` 是唯一的开发分支：所有人的改动直接提交并推送到 `dev`，不再开 `xxx_dev` 分支，也不再走「`xxx_dev` → `dev` 自动合并」的 PR 流程（原 `dev-auto-merge` 工作流已移除）。
+- `main` 只用于发版：`prepare-release` 从 `dev` 读版本、写入版信息后同步到 `main`，由 `main` 触发构建与发布。
+- `homepage` 由 CI 从 `site/` 强制推送生成，不要手动提交。
+
 ## 环境要求
 
 1. Flutter 3.35+（当前使用 Dart 3.10）
