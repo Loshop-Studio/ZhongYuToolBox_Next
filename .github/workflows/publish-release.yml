@@ -33,7 +33,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - run: flutter build windows --release --no-tree-shake-icons
+      - run: flutter build windows --release --no-tree-shake-icons --dart-define=TB_CHANNEL=stable --dart-define=TB_SIGN_SECRET=${{ secrets.TB_CLIENT_SECRET }}
       - name: Install and verify Windows release bundle
         shell: pwsh
         run: |
@@ -106,7 +106,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - run: flutter build apk --release --no-tree-shake-icons
+      - run: flutter build apk --release --no-tree-shake-icons --dart-define=TB_CHANNEL=stable --dart-define=TB_SIGN_SECRET=${{ secrets.TB_CLIENT_SECRET }}
       - name: Name APK
         run: |
           version=$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)
@@ -129,7 +129,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - run: flutter build ios --release --no-codesign --no-tree-shake-icons
+      - run: flutter build ios --release --no-codesign --no-tree-shake-icons --dart-define=TB_CHANNEL=stable --dart-define=TB_SIGN_SECRET=${{ secrets.TB_CLIENT_SECRET }}
       - name: Verify iOS application bundle
         shell: bash
         run: |
@@ -171,7 +171,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - run: flutter build macos --release --no-tree-shake-icons
+      - run: flutter build macos --release --no-tree-shake-icons --dart-define=TB_CHANNEL=stable --dart-define=TB_SIGN_SECRET=${{ secrets.TB_CLIENT_SECRET }}
       - name: Package macOS app
         shell: bash
         run: |
