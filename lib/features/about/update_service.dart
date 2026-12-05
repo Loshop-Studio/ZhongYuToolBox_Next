@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../data/api/tb_api.dart';
 
@@ -23,9 +24,12 @@ class UpdateService {
     void Function(int received, int total)? onProgress,
   }) async {
     final name = Uri.tryParse(asset.url)?.pathSegments.lastOrNull ?? 'update.bin';
-    final dir = Directory(
-      '${Directory.systemTemp.path}${Platform.pathSeparator}tb-update',
-    );
+    // 移动端用 path_provider 的缓存目录（一定在应用沙箱内，FileProvider 的
+    // <cache-path> 也覆盖它）；桌面端继续用系统临时目录。
+    final basePath = (Platform.isAndroid || Platform.isIOS)
+        ? (await getTemporaryDirectory()).path
+        : Directory.systemTemp.path;
+    final dir = Directory('$basePath${Platform.pathSeparator}tb-update');
     if (!dir.existsSync()) dir.createSync(recursive: true);
     final target = File('${dir.path}${Platform.pathSeparator}$name');
     if (target.existsSync()) target.deleteSync();
@@ -45,7 +49,11 @@ class UpdateService {
   }
 
   /// Windows：启动更新器（当前进程随后需要退出）
-  static Future<void> applyWindowsUpdate(String zipPath) async {
+  /// [version] 用于更新「应用和功能」里的卸载条目版本号（增量更新不会跑安装器）。
+  static Future<void> applyWindowsUpdate(
+    String zipPath, {
+    String version = '',
+  }) async {
     if (!Platform.isWindows) return;
 
     if (!File(zipPath).existsSync()) {
@@ -76,23 +84,25 @@ class UpdateService {
     final bytes = <int>[0xEF, 0xBB, 0xBF, ...utf8.encode(text)];
     await File(scriptPath).writeAsBytes(bytes, flush: true);
 
+    final arguments = <String>[
+      '-NoProfile',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      scriptPath,
+      '-ProcessId',
+      '$pid',
+      '-Zip',
+      zipPath,
+      '-Dir',
+      installDir,
+      '-Exe',
+      'zhongyu_toolbox.exe',
+      if (version.isNotEmpty) ...<String>['-Version', version],
+    ];
     final process = await Process.start(
       'powershell.exe',
-      <String>[
-        '-NoProfile',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-File',
-        scriptPath,
-        '-ProcessId',
-        '$pid',
-        '-Zip',
-        zipPath,
-        '-Dir',
-        installDir,
-        '-Exe',
-        'zhongyu_toolbox.exe',
-      ],
+      arguments,
       mode: ProcessStartMode.detached,
     );
     debugPrint('[update] updater pid=${process.pid} zip=$zipPath dir=$installDir');

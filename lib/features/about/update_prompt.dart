@@ -112,8 +112,9 @@ class UpdatePrompt {
       ),
     );
 
+    String? downloadedPath;
     try {
-      final path = await UpdateService.download(
+      downloadedPath = await UpdateService.download(
         asset,
         onProgress: (received, total) {
           if (total > 0) progress.value = received / total;
@@ -122,22 +123,40 @@ class UpdatePrompt {
       closeDialog();
 
       if (Platform.isWindows) {
-        await UpdateService.applyWindowsUpdate(path);
+        await UpdateService.applyWindowsUpdate(
+          downloadedPath,
+          version: result.latest.version,
+        );
         // 用原生通道退出：它会先等 Dart 侧收尾，再由原生 TerminateProcess 硬退出，
         // 不会卡在窗口析构里（那样更新器会一直等不到进程结束 → 看起来就是卡死）。
         await UpdateService.requestWindowsExit();
       } else {
-        await UpdateService.installAndroidApk(path);
+        await UpdateService.installAndroidApk(downloadedPath);
       }
     } catch (error) {
       closeDialog();
-      if (context.mounted) {
-        await _showError(context, '$error');
-      }
+      if (!context.mounted) return;
+      final message = '$error';
+      // 已下好包、只是没拿到「安装未知应用」权限：给一个「重试安装」直接再拉一次安装器
+      final path = downloadedPath;
+      final canRetry = Platform.isAndroid &&
+          path != null &&
+          message.contains('安装未知应用');
+      await _showError(
+        context,
+        message,
+        onRetry: canRetry
+            ? () => UpdateService.installAndroidApk(path)
+            : null,
+      );
     }
   }
 
-  static Future<void> _showError(BuildContext context, String message) {
+  static Future<void> _showError(
+    BuildContext context,
+    String message, {
+    Future<void> Function()? onRetry,
+  }) {
     return showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -148,7 +167,19 @@ class UpdatePrompt {
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('关闭'),
           ),
-          FilledButton(
+          if (onRetry != null)
+            FilledButton(
+              onPressed: () async {
+                Navigator.of(dialogContext).pop();
+                try {
+                  await onRetry();
+                } catch (error) {
+                  if (context.mounted) await _showError(context, '$error');
+                }
+              },
+              child: const Text('重试安装'),
+            ),
+          TextButton(
             onPressed: () async {
               Navigator.of(dialogContext).pop();
               await openDownloadPage();
