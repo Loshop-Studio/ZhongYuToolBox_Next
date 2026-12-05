@@ -1,5 +1,8 @@
 allprojects {
     repositories {
+        // 同 settings.gradle.kts：镜像优先，避开 CI 上 Maven Central 的 429 限流
+        maven("https://maven.aliyun.com/repository/public")
+        maven("https://maven.aliyun.com/repository/google")
         google()
         mavenCentral()
     }

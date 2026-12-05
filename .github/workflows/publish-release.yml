@@ -80,6 +80,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
       - name: Configure Android release signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -106,7 +107,24 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - run: flutter build apk --release --no-tree-shake-icons --dart-define=TB_CHANNEL=stable --dart-define=TB_SIGN_SECRET=${{ secrets.TB_CLIENT_SECRET }}
+      - name: Build APK (失败自动重试)
+        shell: bash
+        run: |
+          set -uo pipefail
+          for attempt in 1 2 3; do
+            echo "::group::assembleRelease attempt $attempt"
+            if flutter build apk --release --no-tree-shake-icons \
+                 --dart-define=TB_CHANNEL=stable \
+                 --dart-define=TB_SIGN_SECRET='${{ secrets.TB_CLIENT_SECRET }}'; then
+              echo "::endgroup::"
+              exit 0
+            fi
+            echo "::endgroup::"
+            echo "::warning::APK 构建第 $attempt 次失败（多为 Maven 限流抖动），30s 后重试"
+            sleep 30
+          done
+          echo "::error::APK 构建连续 3 次失败"
+          exit 1
       - name: Name APK
         run: |
           version=$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)
