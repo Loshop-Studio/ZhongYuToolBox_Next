@@ -6,6 +6,7 @@
 #include <chrono>
 #include <optional>
 #include <thread>
+#include <variant>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -43,6 +44,16 @@ bool FlutterWindow::OnCreate() {
         if (call.method_name() == "exit") {
           result->Success();
           RequestExit();
+          return;
+        }
+        if (call.method_name() == "setDarkMode") {
+          // Flutter 侧主题切换后调用，让标题栏跟着 App 的亮暗走。
+          bool dark = false;
+          if (const auto* value = std::get_if<bool>(call.arguments())) {
+            dark = *value;
+          }
+          Win32Window::SetAppDarkMode(GetHandle(), dark);
+          result->Success();
           return;
         }
         result->NotImplemented();

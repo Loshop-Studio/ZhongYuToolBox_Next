@@ -116,14 +116,14 @@ class _AboutPageState extends State<AboutPage> {
       _versionMessage = '';
     });
     try {
-      final result = await TbApi.checkUpdate(current: AppConfig.appVersion);
+      final result = await TbApi.checkUpdate(current: AppConfig.effectiveVersion);
       if (!mounted) return;
       if (result.latest.hasUpdate) {
         setState(() => _versionMessage = '发现新版本 ${result.latest.version}');
         await UpdatePrompt.show(context, result);
       } else {
         final latest = result.latest.version.isEmpty
-            ? AppConfig.appVersion
+            ? AppConfig.effectiveVersion
             : result.latest.version;
         setState(() => _versionMessage = '已是最新版本 $latest');
       }
@@ -227,7 +227,7 @@ class AboutContent extends StatelessWidget {
                   icon: Icons.system_update_alt,
                   title: '检查更新',
                   subtitle: versionMessage.isEmpty
-                      ? '当前 ${AppConfig.appVersion} · 从服务器获取最新版本'
+                      ? '当前 ${AppConfig.effectiveVersion} · 从服务器获取最新版本'
                       : versionMessage,
                   showChevron: !checking,
                   trailing: checking
@@ -363,7 +363,7 @@ class AboutHero extends StatelessWidget {
           alignment: WrapAlignment.center,
           children: [
             Md3eTag(
-              '版本 ${AppConfig.appVersion}',
+              '版本 ',
               icon: Icons.tag,
               color: scheme.surfaceContainerHighest,
               foreground: scheme.onSurfaceVariant,

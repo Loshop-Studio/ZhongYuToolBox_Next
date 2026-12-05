@@ -8,7 +8,10 @@
 
 param(
     [string]$Device = 'windows',
-    [ValidateSet('stable', 'dev')][string]$Channel = 'dev'
+    [ValidateSet('stable', 'dev')][string]$Channel = 'dev',
+    # 调试更新流程用：把客户端版本号压回真实版本（例如 1.4.0），
+    # 否则 dev 分支的占位 9.9.9 会被判定为"比服务端还新"，永远不弹更新
+    [string]$Version = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,6 +34,9 @@ try {
     )
     if (-not [string]::IsNullOrWhiteSpace($env:TB_SIGN_SECRET)) {
         $args += "--dart-define=TB_SIGN_SECRET=$env:TB_SIGN_SECRET"
+    }
+    if (-not [string]::IsNullOrWhiteSpace($Version)) {
+        $args += "--dart-define=TB_VERSION=$Version"
     }
     Write-Host ("flutter " + ($args -join ' ')) -ForegroundColor DarkGray
     & flutter @args

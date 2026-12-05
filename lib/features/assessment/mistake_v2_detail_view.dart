@@ -10,6 +10,7 @@ import '../../core/mcp/mcp_webview_registry.dart';
 import '../../core/network/api_client.dart';
 import '../../core/responsive/breakpoints.dart';
 import '../../core/storage/session_manager.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/util/urls.dart';
 import '../../core/web/app_webview_environment.dart';
 import '../../core/web/image_preview_bridge.dart';
@@ -1050,9 +1051,11 @@ class _ChoiceOptionButton extends StatelessWidget {
     final Color foreground;
     if (selected && hasGrading && isRight) {
       // 选对：用固定的成功绿，不跟随主题色（主题是暖色时会变成橙色）。
-      background = _success.withValues(alpha: 0.12);
-      border = _success;
-      foreground = _success;
+      // 深色主题下提亮一档，否则暗底上的深绿几乎看不清。
+      final success = AppTheme.semantic(_success, scheme);
+      background = success.withValues(alpha: 0.12);
+      border = success;
+      foreground = success;
     } else if (selected && !hasGrading) {
       // 没有批改数据时只表示“选中”，不判断对错。
       background = scheme.primaryContainer;

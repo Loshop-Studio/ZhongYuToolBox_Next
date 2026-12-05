@@ -5,6 +5,16 @@ class AppConfig {
   static const String appName = '中育Toolbox';
   static const String appVersion = '9.9.9';
 
+  /// 本地调试用的版本号覆盖（`--dart-define=TB_VERSION=1.4.0`）。
+  /// dev 分支上的 appVersion 是占位 9.9.9，比服务端真实版本还"新"，
+  /// 会导致检查更新永远判定"已是最新"；调试更新流程时用它把版本号压回真实值。
+  /// 正式包不传这个 define，行为不变。
+  static const String _versionOverride = String.fromEnvironment('TB_VERSION');
+
+  /// 参与版本比较的实际版本号
+  static String get effectiveVersion =>
+      _versionOverride.isEmpty ? appVersion : _versionOverride;
+
   /// 更新通道：stable / dev（由构建参数注入，运行时不可切换）
   static const String channel = String.fromEnvironment(
     'TB_CHANNEL',

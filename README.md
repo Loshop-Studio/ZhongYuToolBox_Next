@@ -66,6 +66,13 @@ flutter build apk --release
 
 iOS 需在 macOS 上 `flutter build ios`。
 
+Windows 产物自带 VC++ 运行库：`windows/CMakeLists.txt` 在 `install` 阶段把 VS 自带的
+`msvcp140*.dll` / `vcruntime140*.dll` / `concrt140.dll` / `vccorlib140.dll` 拷到 exe 旁边
+（app-local 部署）。否则没装过「Microsoft Visual C++ 2015-2022 可再发行组件包」的计算机会在
+启动时直接报「找不到 vcruntime140_1.dll」。找不到运行库时 CMake 只打 warning，可以加
+`-DMSVC_CRT_DIR=<...\Microsoft.VC143.CRT>` 指定目录；`flutter build windows` 之后的
+`cmake --build ... --target INSTALL` 会把它们装进 `build/windows/x64/runner/Release`。
+
 ## 接口与加密
 
 接口、字段与加密协议完全沿用旧项目，未做任何服务端改动：

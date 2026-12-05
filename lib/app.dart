@@ -12,10 +12,12 @@ import 'core/plugins/plugin_manager.dart';
 import 'core/storage/session_manager.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_prefs.dart';
+import 'core/theme/window_theme.dart';
 import 'core/web/app_webview_environment.dart';
 import 'core/web/webview_prefs.dart';
 import 'data/api/tb_api.dart';
 import 'features/about/force_update_page.dart';
+import 'features/about/update_prompt.dart';
 import 'features/auth/block_page.dart';
 import 'features/resources/cloud_note_text_font.dart';
 import 'router.dart';
@@ -28,9 +30,13 @@ class ZhongYuApp extends StatefulWidget {
   State<ZhongYuApp> createState() => _ZhongYuAppState();
 }
 
-class _ZhongYuAppState extends State<ZhongYuApp> {
+class _ZhongYuAppState extends State<ZhongYuApp> with WidgetsBindingObserver {
   bool _ready = false;
   ForceUpdateInfo? _forceUpdate;
+
+  /// 启动时检测到的「可选更新」：不拦截，但会弹一次「下载更新 / 暂不」的对话框
+  TbUpdateResult? _optionalUpdate;
+  bool _optionalUpdateShown = false;
 
   static const Locale _locale = Locale('zh', 'CN');
   static const List<LocalizationsDelegate<dynamic>> _delegates = [
@@ -43,18 +49,43 @@ class _ZhongYuAppState extends State<ZhongYuApp> {
   void initState() {
     super.initState();
     ThemePrefs.instance.addListener(_onThemeChanged);
+    WidgetsBinding.instance.addObserver(this);
     _bootstrap();
+    // 首帧后再同步窗口外观，此时引擎与平台通道已就绪。
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_syncWindowTheme()),
+    );
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     ThemePrefs.instance.removeListener(_onThemeChanged);
     super.dispose();
   }
 
-  void _onThemeChanged() {
+  /// 系统亮暗变化：跟随系统时要同步原生窗口标题栏。
+  @override
+  void didChangePlatformBrightness() {
+    unawaited(_syncWindowTheme());
     if (mounted) setState(() {});
   }
+
+  void _onThemeChanged() {
+    unawaited(_syncWindowTheme());
+    if (mounted) setState(() {});
+  }
+
+  /// 当前实际生效的亮度（把「跟随系统」解析成具体值）。
+  Brightness get _effectiveBrightness => switch (ThemePrefs.instance.themeMode) {
+    ThemeMode.light => Brightness.light,
+    ThemeMode.dark => Brightness.dark,
+    ThemeMode.system =>
+      WidgetsBinding.instance.platformDispatcher.platformBrightness,
+  };
+
+  Future<void> _syncWindowTheme() =>
+      WindowTheme.apply(_effectiveBrightness);
 
   Future<void> _bootstrap() async {
     // These were awaited in main() before the first frame; doing them here
@@ -90,17 +121,22 @@ class _ZhongYuAppState extends State<ZhongYuApp> {
       debugPrint('[MCP] 初始化失败: $error');
     }
 
-    // 启动时静默检查一次：只有管理端把该平台标记为「强制更新」时才拦截，
-    // 普通更新留给「关于」页手动检查（弹窗可「暂不」）。
-    // 检测失败不拦截，保证服务异常时仍可正常使用。
+    // 启动时检查一次更新：
+    // - force=true → 不可关闭的拦截页；
+    // - force=false → 首帧后弹一次「下载更新 / 暂不」的对话框（不阻塞使用）。
+    // 检测失败不影响启动。
     try {
-      final result = await TbApi.checkUpdate(current: AppConfig.appVersion);
-      if (result.latest.hasUpdate && result.latest.force) {
-        _forceUpdate = ForceUpdateInfo(
-          result.latest.version,
-          result.latest.changelog,
-          result: result,
-        );
+      final result = await TbApi.checkUpdate(current: AppConfig.effectiveVersion);
+      if (result.latest.hasUpdate) {
+        if (result.latest.force) {
+          _forceUpdate = ForceUpdateInfo(
+            result.latest.version,
+            result.latest.changelog,
+            result: result,
+          );
+        } else {
+          _optionalUpdate = result;
+        }
       }
     } catch (_) {
       /* 忽略，不拦截 */
@@ -117,17 +153,44 @@ class _ZhongYuAppState extends State<ZhongYuApp> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         unawaited(McpService.instance.ensureAndroidForeground());
       });
+      _scheduleOptionalUpdatePrompt();
     }
+  }
+
+  /// 可选更新：进入主界面后弹一次「下载更新 / 暂不」，本会话不重复弹。
+  void _scheduleOptionalUpdatePrompt() {
+    final update = _optionalUpdate;
+    if (update == null || _optionalUpdateShown || _forceUpdate != null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // 路由可能还没挂上，最多等 3 秒拿 navigator 的 context
+      for (var i = 0; i < 30 && mounted; i++) {
+        final navContext = rootNavigatorKey.currentContext;
+        if (navContext != null) {
+          _optionalUpdateShown = true;
+          // navContext 是本轮刚取的，且下面没有跨 await 使用
+          // ignore: use_build_context_synchronously
+          await UpdatePrompt.show(navContext, update);
+          return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = AppTheme.light(ThemePrefs.instance.seedColor);
+    // 亮色 / 深色两套主题共用同一主题色种子，themeMode 决定实际生效的一套。
+    final seed = ThemePrefs.instance.seedColor;
+    final theme = AppTheme.light(seed);
+    final darkTheme = AppTheme.dark(seed);
+    final themeMode = ThemePrefs.instance.themeMode;
     if (!_ready) {
       return MaterialApp(
         title: AppConfig.brandName,
         debugShowCheckedModeBanner: false,
         theme: theme,
+        darkTheme: darkTheme,
+        themeMode: themeMode,
         locale: _locale,
         supportedLocales: const [_locale],
         localizationsDelegates: _delegates,
@@ -140,6 +203,8 @@ class _ZhongYuAppState extends State<ZhongYuApp> {
         title: AppConfig.brandName,
         debugShowCheckedModeBanner: false,
         theme: theme,
+        darkTheme: darkTheme,
+        themeMode: themeMode,
         locale: _locale,
         supportedLocales: const [_locale],
         localizationsDelegates: _delegates,
@@ -155,6 +220,8 @@ class _ZhongYuAppState extends State<ZhongYuApp> {
             title: AppConfig.brandName,
             debugShowCheckedModeBanner: false,
             theme: theme,
+            darkTheme: darkTheme,
+            themeMode: themeMode,
             locale: _locale,
             supportedLocales: const [_locale],
             localizationsDelegates: _delegates,
@@ -165,12 +232,21 @@ class _ZhongYuAppState extends State<ZhongYuApp> {
           title: AppConfig.brandName,
           debugShowCheckedModeBanner: false,
           theme: theme,
+          darkTheme: darkTheme,
+          themeMode: themeMode,
           locale: _locale,
           supportedLocales: const [_locale],
           localizationsDelegates: _delegates,
           routerConfig: appRouter,
-          builder: (context, child) =>
-              PluginInjectionHost(child: child ?? const SizedBox.shrink()),
+          builder: (context, child) {
+            // 没有 AppBar 的页面也要正确显示状态栏 / 导航栏图标。
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: AppTheme.overlayStyle(Theme.of(context).colorScheme),
+              child: PluginInjectionHost(
+                child: child ?? const SizedBox.shrink(),
+              ),
+            );
+          },
         );
       },
     );

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/storage/session_manager.dart';
+import '../../core/theme/app_theme.dart';
 import '../../data/api/mistake_v2_api.dart';
 import '../../data/models/mistake_review.dart';
 import '../../shared/widgets/common.dart';
@@ -327,6 +328,9 @@ class ReviewModePalette {
     accent.withValues(alpha: 0.18),
     scheme.surfaceContainerLow,
   );
+
+  /// 固定的语义色在深色表面上对比度不足，用于图标 / 文字前先提亮。
+  Color foreground(ColorScheme scheme) => AppTheme.semantic(accent, scheme);
 
   static ReviewModePalette of(int mode) {
     switch (mode) {
@@ -892,7 +896,7 @@ class _PoolCard extends StatelessWidget {
                         child: Icon(
                           palette.icon,
                           size: 22,
-                          color: palette.accent,
+                          color: palette.foreground(scheme),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -916,7 +920,7 @@ class _PoolCard extends StatelessWidget {
                       Text(
                         '${mode.count} 道',
                         style: textTheme.labelLarge?.copyWith(
-                          color: palette.accent,
+                          color: palette.foreground(scheme),
                           fontWeight: FontWeight.w700,
                         ),
                       ),

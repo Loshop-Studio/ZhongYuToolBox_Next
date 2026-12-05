@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/responsive/breakpoints.dart';
+import '../../core/theme/app_theme.dart';
 import '../../data/api/mistake_v2_api.dart';
 import '../../data/models/mistake_review.dart';
 import '../../shared/widgets/common.dart';
@@ -825,7 +826,7 @@ class _ReviewSummarySheet extends StatelessWidget {
                 _SummaryStat(
                   value: summary.rightCount,
                   label: '答对',
-                  color: const Color(0xFF1B7A4B),
+                  color: AppTheme.semantic(const Color(0xFF1B7A4B), scheme),
                 ),
                 _SummaryStat(
                   value: summary.wrongCount,

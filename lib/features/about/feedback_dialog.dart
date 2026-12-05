@@ -152,10 +152,13 @@ class _FeedbackDialogState extends State<FeedbackDialog> {
                     label: Text('添加截图（${_files.length}/9）'),
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       '截图会随反馈一起上传，便于定位问题',
-                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
                 ],

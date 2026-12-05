@@ -33,6 +33,7 @@ import 'features/resources/cloud_note_local_preview_page.dart';
 import 'features/resources/note_detail_page.dart';
 import 'features/resources/resources_page.dart';
 import 'features/settings/account_management_page.dart';
+import 'features/settings/display_personalization_page.dart';
 import 'features/settings/settings_page.dart';
 import 'features/settings/plugin_manager_page.dart';
 import 'features/settings/proxy_settings_page.dart';
@@ -452,6 +453,11 @@ final GoRouter appRouter = GoRouter(
       path: '/settings/webview',
       parentNavigatorKey: rootNavigatorKey,
       builder: (_, __) => const WebViewSettingsPage(),
+    ),
+    GoRoute(
+      path: '/settings/display',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (_, __) => const DisplayPersonalizationPage(),
     ),
     GoRoute(
       path: '/settings/proxy',

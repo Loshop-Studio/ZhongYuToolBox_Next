@@ -55,6 +55,12 @@ class Win32Window {
   // Return a RECT representing the bounds of the current client area.
   RECT GetClientArea();
 
+  // 应用内显式选择的暗色模式（来自 Flutter 主题设置）。
+  //
+  // 设置后标题栏颜色不再跟随系统，否则用户把 App 切成深色、系统还是浅色时，
+  // 标题栏会一直是白的。
+  static void SetAppDarkMode(HWND window, bool dark);
+
  protected:
   // Processes and route salient window messages for mouse handling,
   // size change and DPI. Delegates handling of these to member overloads that

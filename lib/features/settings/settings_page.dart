@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/config/app_config.dart';
@@ -160,156 +159,26 @@ class _SettingsPageState extends State<SettingsPage> {
     if (mounted) setState(() {});
   }
 
-  static const List<Color> _presets = [
-    ThemePrefs.defaultBlue,
-    Color(0xFFC62828),
-    Color(0xFFAD1457),
-    Color(0xFF6A1B9A),
-    Color(0xFF4527A0),
-    Color(0xFF283593),
-    Color(0xFF00897B),
-    Color(0xFF2E7D32),
-    Color(0xFFEF6C00),
-    Color(0xFF5D4037),
-    Color(0xFF37474F),
-  ];
-
-  @override
-  void initState() {
-    super.initState();
-    ThemePrefs.instance.addListener(_onThemeChanged);
-  }
-
-  @override
-  void dispose() {
-    ThemePrefs.instance.removeListener(_onThemeChanged);
-    super.dispose();
-  }
-
-  void _onThemeChanged() {
-    if (mounted) setState(() {});
-  }
-
-  Widget _buildThemeSection() {
-    final theme = ThemePrefs.instance;
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-    return Md3eSectionCard(
-      title: '外观',
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Md3eIconBadge(
-                icon: Icons.palette_outlined,
-                containerColor: scheme.secondaryContainer,
-                tint: scheme.onSecondaryContainer,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '主题色',
-                      style: textTheme.bodyLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '默认跟随系统，读不到时回退蓝色',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          SegmentedButton<ThemeColorMode>(
-            segments: const [
-              ButtonSegment<ThemeColorMode>(
-                value: ThemeColorMode.system,
-                label: Text('跟随系统'),
-                icon: Icon(Icons.auto_awesome_outlined, size: 18),
-              ),
-              ButtonSegment<ThemeColorMode>(
-                value: ThemeColorMode.custom,
-                label: Text('自定义'),
-                icon: Icon(Icons.tune, size: 18),
-              ),
-            ],
-            selected: {theme.mode},
-            showSelectedIcon: false,
-            onSelectionChanged: (selected) => theme.setMode(selected.first),
-            style: const ButtonStyle(
-              visualDensity: VisualDensity.compact,
-              shape: WidgetStatePropertyAll<OutlinedBorder>(StadiumBorder()),
-            ),
-          ),
-          if (theme.mode == ThemeColorMode.custom) ...[
-            const SizedBox(height: 18),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                for (final color in _presets)
-                  _ColorSwatch(
-                    color: color,
-                    selected: theme.customColor.toARGB32() == color.toARGB32(),
-                    onTap: () => theme.setCustomColor(color),
-                  ),
-                _ColorSwatch(
-                  color: theme.customColor,
-                  custom: true,
-                  selected: !_presets.any(
-                    (c) => c.toARGB32() == theme.customColor.toARGB32(),
-                  ),
-                  onTap: _pickCustomColor,
-                ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Future<void> _pickCustomColor() async {
-    final theme = ThemePrefs.instance;
-    Color pickerColor = theme.customColor;
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('自定义主题色'),
-        content: SingleChildScrollView(
-          child: ColorPicker(
-            pickerColor: pickerColor,
-            onColorChanged: (c) => pickerColor = c,
-            enableAlpha: false,
-            labelTypes: const [ColorLabelType.hex],
-          ),
+  /// 显示与个性化只留一个入口，具体选项（主题 / 主题色）在那页里。
+  Widget _buildPersonalizationEntry() {
+    return Md3eSection(
+      children: [
+        ListenableBuilder(
+          listenable: ThemePrefs.instance,
+          builder: (context, _) {
+            final theme = ThemePrefs.instance;
+            return Md3eTile(
+              icon: Icons.palette_outlined,
+              title: '显示与个性化',
+              subtitle:
+                  '主题 ${theme.brightnessLabel} · 主题色 ${theme.colorLabel}',
+              showChevron: true,
+              onTap: () => context.push('/settings/display'),
+            );
+          },
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('确定'),
-          ),
-        ],
-      ),
+      ],
     );
-    if (result == true && mounted) {
-      await theme.setCustomColor(pickerColor);
-    }
   }
 
   Future<void> _clearImageCache() async {
@@ -349,7 +218,7 @@ class _SettingsPageState extends State<SettingsPage> {
             children: [
               _buildAccountHero(),
               const SizedBox(height: 24),
-              _buildThemeSection(),
+              _buildPersonalizationEntry(),
               Md3eSection(
                 title: '通用',
                 children: [
@@ -535,44 +404,6 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         );
       },
-    );
-  }
-}
-
-/// 主题色选择圆点；选中时显示描边，自定义项显示「+」。
-class _ColorSwatch extends StatelessWidget {
-  const _ColorSwatch({
-    required this.color,
-    required this.onTap,
-    this.selected = false,
-    this.custom = false,
-  });
-
-  final Color color;
-  final VoidCallback onTap;
-  final bool selected;
-  final bool custom;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return InkWell(
-      onTap: onTap,
-      customBorder: const CircleBorder(),
-      child: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: color,
-          shape: BoxShape.circle,
-          border: selected
-              ? Border.all(color: theme.colorScheme.onSurface, width: 3)
-              : null,
-        ),
-        child: custom
-            ? const Icon(Icons.add, color: Colors.white, size: 20)
-            : null,
-      ),
     );
   }
 }

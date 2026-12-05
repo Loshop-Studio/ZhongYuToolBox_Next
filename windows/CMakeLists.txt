@@ -132,3 +132,68 @@ install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
 install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release
   COMPONENT Runtime)
+
+# === MSVC C++ 运行库（app-local 部署）===
+# Windows 不自带 vcruntime140*.dll / msvcp140*.dll：目标机器没装过
+# 「Microsoft Visual C++ 2015-2022 可再发行组件包」时，双击 exe 会直接报
+# 「找不到 vcruntime140_1.dll」（本工程 exe 和多个插件 DLL 都导入它）。
+# 把 VS 自带的整套 CRT 拷到 exe 旁边，是微软官方支持的 app-local 部署方式：
+# 安装包/zip 自包含，目标机器不需要再装任何东西。
+if(MSVC)
+  # 需要时可以在 cmake 命令行用 -DMSVC_CRT_DIR=<...\Microsoft.VC143.CRT> 覆盖。
+  set(MSVC_CRT_DIR "" CACHE PATH
+    "MSVC CRT DLL 目录（留空则按编译器路径自动探测）")
+  if(NOT MSVC_CRT_DIR)
+    # cl.exe 在 <VC>/Tools/MSVC/<ver>/bin/Hostx64/x64/，Redist 在同级 VC 目录下。
+    get_filename_component(_zytb_cl_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    get_filename_component(_zytb_msvc_root "${_zytb_cl_dir}/../../.." ABSOLUTE)
+    get_filename_component(_zytb_vc_root "${_zytb_msvc_root}/../../.." ABSOLUTE)
+    file(GLOB _zytb_crt_candidates
+      "${_zytb_vc_root}/Redist/MSVC/*/x64/Microsoft.VC*.CRT")
+    if(NOT _zytb_crt_candidates)
+      # 兜底：CMAKE_CXX_COMPILER 不是完整路径时，按 VS 常见安装目录再找一遍。
+      # 注意不要写 $ENV{ProgramFiles(x86)}：在 CMP0053 新策略下括号是语法错误，
+      # 这里用 Program Files 的兄弟目录推算。
+      set(_zytb_pf "$ENV{ProgramFiles}")
+      if(_zytb_pf)
+        file(GLOB _zytb_crt_candidates
+          "${_zytb_pf}/Microsoft Visual Studio/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT"
+          "${_zytb_pf} (x86)/Microsoft Visual Studio/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT")
+      endif()
+    endif()
+    if(_zytb_crt_candidates)
+      # 同一套 VS 里多个 CRT 版本时取最大的（路径前缀相同，字典序即版本序）。
+      list(SORT _zytb_crt_candidates)
+      list(LENGTH _zytb_crt_candidates _zytb_crt_count)
+      math(EXPR _zytb_crt_last "${_zytb_crt_count} - 1")
+      list(GET _zytb_crt_candidates ${_zytb_crt_last} MSVC_CRT_DIR)
+    else()
+      # 只装了编译器组件、没装 Redist 组件：cl.exe 同目录也有发行版 DLL（少
+      # concrt140/vccorlib140，本工程用不到）。
+      message(STATUS "MSVC Redist 目录不存在，改用编译器目录: ${_zytb_cl_dir}")
+      set(MSVC_CRT_DIR "${_zytb_cl_dir}")
+    endif()
+  endif()
+
+  file(GLOB MSVC_CRT_FILES
+    "${MSVC_CRT_DIR}/msvcp140*.dll"
+    "${MSVC_CRT_DIR}/vcruntime140*.dll"
+    "${MSVC_CRT_DIR}/concrt140.dll"
+    "${MSVC_CRT_DIR}/vccorlib140.dll")
+
+  if(MSVC_CRT_FILES)
+    install(FILES ${MSVC_CRT_FILES}
+      DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+      CONFIGURATIONS Profile;Release
+      COMPONENT Runtime)
+    list(LENGTH MSVC_CRT_FILES _zytb_crt_files_count)
+    message(STATUS
+      "Bundling ${_zytb_crt_files_count} MSVC runtime DLL(s) from ${MSVC_CRT_DIR}")
+  else()
+    # Release 产物少了运行库在「干净」的机器上必然启动失败，这里必须让人看到。
+    message(WARNING
+      "没有找到 MSVC 运行库 DLL（${MSVC_CRT_DIR}）。产物在没装 VC++ "
+      "2015-2022 可再发行包的机器上会报「缺少 vcruntime140_1.dll」。"
+      "请安装 VS 的「C++ 2015-2022 可再发行组件」或传 -DMSVC_CRT_DIR=...")
+  endif()
+endif()

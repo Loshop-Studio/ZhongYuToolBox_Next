@@ -69,16 +69,49 @@ pre { overflow-x: auto; }
 .toolBar { display: none; }
 ''';
 
+/// 深色模式下的基线样式。
+///
+/// 题干 / 文章多半是 Word 导出的富文本：大量内联 `color:#000`、黑色表格线，
+/// 公式和图表则是「黑线 + 透明底」的图片。直接把这份 HTML 放进深色页面会
+/// 变成暗底黑字（看不见）和黑线隐形，所以这里统一做一次「强制暗色」：
+/// - 正文默认色提到浅灰，并覆盖常见的纯黑内联色；
+/// - 表格线 / 分隔线换成深色主题的描边色；
+/// - 给图片垫一层纸白背景，黑线公式与图表才不会丢。
+const String _darkHtmlStyle = '''
+html, body { background-color: transparent !important; color: #E6E1E5; }
+body { color: #E6E1E5; }
+a { color: #A8C7FA; }
+h1, h2, h3, h4, h5, h6, p, span, div, td, th, li, strong, b, em, i, u {
+  color: inherit;
+}
+[style*="color:#000"], [style*="color: #000"],
+[style*="color:rgb(0,0,0)"], [style*="color: rgb(0, 0, 0)"],
+font[color="#000000"], font[color="#000"] {
+  color: #E6E1E5 !important;
+}
+/* 上面的选择器按子串匹配，深蓝 #0000xx 也会被扫到，这里补给常用的蓝字配色。 */
+[style*="color:#0000ff"], [style*="color:#000080"],
+[style*="color:#0000cc"], [style*="color:#0000CC"] {
+  color: #A8C7FA !important;
+}
+table, td, th { border-color: #49454F; }
+hr { border-color: #49454F; }
+img { background-color: #FFFFFF; }
+''';
+
 /// 把公共样式注入任意 HTML。
 ///
 /// 两个坑：
 /// 1. 题目 HTML 是完整文档但没有 `<head>`，早先直接 return 原串，样式完全没注入；
 /// 2. 题目自带的 `<style>` 里可能有 `img { max-width: 100% }`，同属性后出现的会赢，
 ///    所以样式必须插到 `</body>` 之前（文档最后）。
-String wrapContentHtml(String raw) {
+///
+/// [dark] 为 true 时追加 [_darkHtmlStyle]，让富文本在深色主题下仍然可读。
+String wrapContentHtml(String raw, {bool dark = false}) {
   const meta =
       '<meta name="viewport" content="width=device-width, initial-scale=1">';
-  final styleTag = '<style>$_contentHtmlStyle</style>';
+  final styleTag =
+      '<style>$_contentHtmlStyle${dark ? _darkHtmlStyle : ''}</style>';
   raw = _cleanImgTags(raw);
   final lower = raw.toLowerCase();
 
@@ -147,12 +180,15 @@ class ContentHtmlView extends StatefulWidget {
 
 class _ContentHtmlViewState extends State<ContentHtmlView> {
   /// 每次调整注入规则时 +1：热重载会复用 State，靠它强制重新生成 HTML
-  static const int _styleVersion = 3;
+  static const int _styleVersion = 4;
 
   late String _html;
   late String _wrapped;
   int _version = 0;
   int _wrappedVersion = 0;
+
+  /// 当前注入的是否为深色样式；主题切换后需要重新生成 HTML。
+  bool _wrappedDark = false;
 
   /// autoHeight 模式下量出的内容高度
   double? _contentHeight;
@@ -171,18 +207,21 @@ class _ContentHtmlViewState extends State<ContentHtmlView> {
     if (identical(oldWidget.html, widget.html)) return;
     if (oldWidget.html == widget.html) return;
     _html = widget.html;
-    _wrapped = wrapContentHtml(widget.html);
+    _wrapped = wrapContentHtml(widget.html, dark: _wrappedDark);
     _version++;
     _contentHeight = null;
   }
 
   @override
   Widget build(BuildContext context) {
-    // 热重载复用 State 时也重新生成，避免一直用旧样式
-    if (_wrappedVersion != _styleVersion) {
+    // 热重载复用 State 时也重新生成，避免一直用旧样式；
+    // 亮暗主题切换同样要换一份 HTML。
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    if (_wrappedVersion != _styleVersion || _wrappedDark != dark) {
       _html = widget.html;
-      _wrapped = wrapContentHtml(widget.html);
+      _wrapped = wrapContentHtml(_html, dark: dark);
       _wrappedVersion = _styleVersion;
+      _wrappedDark = dark;
       _version++;
       _contentHeight = null;
     }

@@ -256,7 +256,7 @@ void registerSystemTools(McpToolRegistry registry) {
       category: '系统',
       readOnly: true,
       run: (call) async {
-        final result = await TbApi.checkUpdate(current: AppConfig.appVersion);
+        final result = await TbApi.checkUpdate(current: AppConfig.effectiveVersion);
         return {
           'currentVersion': AppConfig.appVersion,
           'channel': result.channel,

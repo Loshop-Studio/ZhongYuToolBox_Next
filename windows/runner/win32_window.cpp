@@ -29,6 +29,18 @@ constexpr const wchar_t kGetPreferredBrightnessRegValue[] = L"AppsUseLightTheme"
 // The number of Win32Window objects that currently exist.
 static int g_active_window_count = 0;
 
+// 应用内选择的暗色模式：-1 未设置（跟随系统），0 亮色，1 深色。
+static int g_app_dark_mode = -1;
+
+// 把标题栏切换到指定的亮暗配色。
+static void ApplyTitleBarTheme(HWND window, bool dark) {
+  BOOL enable = dark ? TRUE : FALSE;
+  DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &enable,
+                        sizeof(enable));
+  // Windows 10 1809 ~ 20H1 用的是属性 19，一起设置以兼容旧系统。
+  DwmSetWindowAttribute(window, 19, &enable, sizeof(enable));
+}
+
 // Same blue as the splash image. The window paints this while Flutter starts,
 // so Windows does not flash white before the Flutter splash is visible.
 constexpr COLORREF kSplashBackground = RGB(59, 136, 195);
@@ -283,6 +295,12 @@ void Win32Window::OnDestroy() {
 }
 
 void Win32Window::UpdateTheme(HWND const window) {
+  // Dart 侧已经明确选过亮暗模式时以它为准，系统主题变化不覆盖。
+  if (g_app_dark_mode >= 0) {
+    ApplyTitleBarTheme(window, g_app_dark_mode == 1);
+    return;
+  }
+
   DWORD light_mode;
   DWORD light_mode_size = sizeof(light_mode);
   LSTATUS result = RegGetValue(HKEY_CURRENT_USER, kGetPreferredBrightnessRegKey,
@@ -294,5 +312,13 @@ void Win32Window::UpdateTheme(HWND const window) {
     BOOL enable_dark_mode = light_mode == 0;
     DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
                           &enable_dark_mode, sizeof(enable_dark_mode));
+  }
+}
+
+// static
+void Win32Window::SetAppDarkMode(HWND window, bool dark) {
+  g_app_dark_mode = dark ? 1 : 0;
+  if (window != nullptr) {
+    ApplyTitleBarTheme(window, dark);
   }
 }
