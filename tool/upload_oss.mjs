@@ -144,10 +144,30 @@ async function stsToken(server, token, userId, nonce) {
     body: JSON.stringify({ fc: fcNum, fr: 1, ft: 2, fe: '', fo: '0', nonce, ts, sign }),
   });
   const result = json?.result;
-  if (!result?.accessKeyId) {
+  if (!result) {
     throw new Error(`获取 STS 凭证失败：${JSON.stringify(json).slice(0, 400)}`);
   }
-  return result;
+  // 字段名按 App 的 StsCredential 来，同时兼容首字母大写的写法
+  const pick = (...names) => {
+    for (const name of names) {
+      if (result[name] !== undefined && result[name] !== null && result[name] !== '') {
+        return result[name];
+      }
+    }
+    return undefined;
+  };
+  const cred = {
+    accessKeyId: pick('accessKeyId', 'AccessKeyId', 'accessKeyID'),
+    accessKeySecret: pick('accessKeySecret', 'AccessKeySecret'),
+    securityToken: pick('securityToken', 'SecurityToken'),
+    bucket: pick('bucket', 'Bucket', 'bucketName') || '',
+    endpoint: pick('endpoint', 'Endpoint') || '',
+    region: pick('region', 'Region') || 'oss-cn-hangzhou',
+  };
+  if (!cred.accessKeyId || !cred.accessKeySecret) {
+    throw new Error(`获取 STS 凭证失败：${JSON.stringify(json).slice(0, 400)}`);
+  }
+  return cred;
 }
 
 function bucketOf(cred) {
