@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -69,7 +70,11 @@ class UpdateService {
         '当前安装包里没有更新器（assets/updater/update.ps1），请到官网下载完整版后手动更新',
       );
     }
-    await File(scriptPath).writeAsString(script, flush: true);
+    // 关键：Windows PowerShell 5.1 默认按 ANSI 解码 .ps1，脚本里的中文注释会被解坏，
+    // 直接导致「Missing closing '}'」解析失败、更新器根本不执行。落盘时补 UTF-8 BOM。
+    final text = script.replaceFirst('\uFEFF', '');
+    final bytes = <int>[0xEF, 0xBB, 0xBF, ...utf8.encode(text)];
+    await File(scriptPath).writeAsBytes(bytes, flush: true);
 
     final process = await Process.start(
       'powershell.exe',
