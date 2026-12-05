@@ -1,0 +1,31 @@
+{
+  "tag": "v1.4.1",
+  "publishedAt": "2026-12-05T00:00:00Z",
+  "assets": [
+    {
+      "name": "zhongyu-toolbox-android-v1.4.1.apk",
+      "size": 185042527,
+      "digest": "sha256:013158771887c6c876125a76dca4020fa71e732a2b776e5ae5b553302029b40a"
+    },
+    {
+      "name": "zhongyu-toolbox-ios-v1.4.1-unsigned.ipa",
+      "size": 68610388,
+      "digest": "sha256:d7ba54bcf2eb53379076c9b7df85e373a6b8c779edeea2651a4843fdd5dddd41"
+    },
+    {
+      "name": "zhongyu-toolbox-macos-v1.4.1.zip",
+      "size": 95863583,
+      "digest": "sha256:0763b374fb759132a7b13beeb46997149e1dc6b5cbef89bf98d62649036635a7"
+    },
+    {
+      "name": "zhongyu-toolbox-windows-v1.4.1-setup.exe",
+      "size": 68188836,
+      "digest": "sha256:656050b9e9853ba2a740337870272c209515a11dfe2e5dfb9cdd5f0944fbed0c"
+    },
+    {
+      "name": "zhongyu-toolbox-windows-v1.4.1.zip",
+      "size": 88478278,
+      "digest": "sha256:02973889ddf7ca4352404b84ae91c4735f0d48f4af1a9e30b19749cb6eaa3971"
+    }
+  ]
+}
