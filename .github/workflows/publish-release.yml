@@ -47,7 +47,11 @@ jobs:
             'WebView2Loader.dll',
             'data/icudtl.dat',
             'data/app.so',
-            'data/flutter_assets/AssetManifest.bin'
+            'data/flutter_assets/AssetManifest.bin',
+            # VC++ 运行库：没装可再发行包的机器靠这几个 DLL 才能启动（app-local 部署）
+            'msvcp140.dll',
+            'vcruntime140.dll',
+            'vcruntime140_1.dll'
           )
           $missing = $requiredFiles | Where-Object { -not (Test-Path (Join-Path $releaseDir $_)) }
           if ($missing) {
@@ -489,6 +493,43 @@ jobs:
         with:
           releases-root: https://git.loshop.com.cn/LoshopStudio/ToolboxRelease
 
+  # 安装包同步传到中育 OSS：应用内更新直连 OSS，不受 Gitea 跨境速度影响。
+  # 需要仓库 Secret：ZY_USER / ZY_PASS（学校默认 sxz，可用仓库变量 ZY_SCHOOL 覆盖）。
+  # 失败只告警，链接自动回落 Gitea，不阻塞发版。
+  zy-oss:
+    runs-on: ubuntu-latest
+    needs:
+      - release
+      - delta
+    outputs:
+      urls: ${{ steps.upload.outputs.urls }}
+    env:
+      ZY_USER: ${{ secrets.ZY_USER }}
+      ZY_PASS: ${{ secrets.ZY_PASS }}
+      ZY_SCHOOL: ${{ vars.ZY_SCHOOL || 'sxz' }}
+      ZY_API_PROXY: https://hagateway.loshop.com.cn
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Upload packages to ZY OSS
+        id: upload
+        if: env.ZY_USER != ''
+        run: |
+          set -uo pipefail
+          if ! node tool/upload_oss.mjs --dir dist --fc manage_v2 --out oss-urls.json; then
+            echo "::warning::OSS 上传失败，本次版本的应用内更新链接将回落到 Gitea"
+            exit 0
+          fi
+          urls=$(node -e 'process.stdout.write(JSON.stringify(require("./oss-urls.json")))')
+          echo "urls=$urls" >> "$GITHUB_OUTPUT"
+          echo "已上传 $(node -e 'process.stdout.write(String(Object.keys(require("./oss-urls.json")).length))') 个文件到 OSS"
+      - name: Missing credentials notice
+        if: env.ZY_USER == ''
+        run: echo "::warning::未配置 ZY_USER / ZY_PASS，跳过 OSS 上传（更新链接回落 Gitea）"
+
   # 发版完成后把版本上报给 TBT API，客户端据此检查更新。
   # 需要仓库 Secret：TB_ACTION_SECRET（= TBT 后台 secret_action）。
   report-to-tbtapi:
@@ -496,12 +537,14 @@ jobs:
     needs:
       - gitea
       - delta
-    # delta / gitea 出问题也不能挡住版本上报：客户端靠这条记录才知道有新版本
+      - zy-oss
+    # delta / gitea / oss 出问题也不能挡住版本上报：客户端靠这条记录才知道有新版本
     if: always() && !cancelled()
     env:
       TB_ACTION_SECRET: ${{ secrets.TB_ACTION_SECRET }}
       GITEA_BASE: https://git.loshop.com.cn/LoshopStudio/ToolboxRelease
       PREV_VERSION: ${{ needs.delta.outputs.prev }}
+      OSS_URLS: ${{ needs.zy-oss.outputs.urls }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

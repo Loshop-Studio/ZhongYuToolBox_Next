@@ -25,6 +25,18 @@ const secret = process.env.TB_ACTION_SECRET || '';
 const base = (process.env.TB_API || 'https://tbapi.loshop.com.cn').replace(/\/$/, '');
 const version = tag.replace(/^v/, '');
 
+// 中育 OSS 的「文件名 → URL」映射（由 tool/upload_oss.mjs 产出）。
+// 有就优先用 OSS 的地址（应用内更新直连 OSS），没有就退回 Gitea。
+let ossUrls = {};
+const ossRaw = process.env.OSS_URLS || '';
+if (ossRaw) {
+  try {
+    ossUrls = JSON.parse(ossRaw);
+  } catch {
+    console.warn('OSS_URLS 不是合法 JSON，忽略');
+  }
+}
+
 if (!tag || !giteaBase) throw new Error('缺少 TAG / GITEA_BASE');
 if (!secret) throw new Error('缺少 TB_ACTION_SECRET');
 
@@ -60,16 +72,20 @@ for (const name of readdirSync(dist)) {
   const asset = {
     platform: meta.platform,
     kind: meta.kind,
-    url: `${giteaBase}/releases/download/${tag}/${name}`,
+    url: ossUrls[name] || `${giteaBase}/releases/download/${tag}/${name}`,
     size: statSync(file).size,
     sha256: createHash('sha256').update(buf).digest('hex'),
   };
+  const via = ossUrls[name] ? 'oss' : 'gitea';
   if (meta.kind === 'update' && prevVersion) {
     asset.fromVersion = prevVersion;
     asset.removed = process.env.UPDATE_REMOVED || '[]';
   }
   assets.push(asset);
-  console.log(`asset   ${meta.platform}/${meta.kind} ${name} (${(asset.size / 1024 / 1024).toFixed(1)} MB)`);
+  console.log(
+    `asset   ${meta.platform}/${meta.kind} ${name} ` +
+      `(${(asset.size / 1024 / 1024).toFixed(1)} MB, via ${via})`
+  );
 }
 
 if (assets.length === 0) throw new Error(`dist 里没有可上报的安装包（${dist}）`);
