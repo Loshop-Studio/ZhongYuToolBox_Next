@@ -107,7 +107,7 @@ jobs:
           $iss = $iss.Replace('#define MyAppName "中育ToolBox"', '#define MyAppName "Toolbox Dev"')
           $iss = $iss.Replace('AppId={{4E33075F-2B2A-4A0A-A973-DA832346F284}}', 'AppId={{8C1D7E52-9F3B-4A6E-B2C8-6D5E9A4F7B31}}')
           $iss = $iss.Replace('OutputBaseFilename=zhongyu-toolbox-windows-v{#MyAppVersion}-setup', 'OutputBaseFilename=Toolbox-Dev-win-{#MyAppVersion}-setup')
-          $iss = $iss.Replace('AppVerName={#MyAppName} {#MyAppVersion}', 'AppVerName=Toolbox Dev {#MyAppVersion}')
+          $iss = $iss.Replace('AppPublisher={#MyAppPublisher}', "AppPublisher={#MyAppPublisher}`r`nAppVerName=Toolbox Dev {#MyAppVersion}")
           Set-Content installer/zytb_dev.iss $iss -NoNewline
           $iscc = @(
             "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
