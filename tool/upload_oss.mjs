@@ -131,7 +131,9 @@ async function fetchUserId(server, token) {
 
 async function stsToken(server, token, userId, nonce) {
   const ts = Date.now();
-  const sign = md5Upper(`${userId}+${fcNum}+res+2++0+${nonce}+${ts}`);
+  // 注意：签名里用的是 fc 的「字符串名」（manage_v2），body 里才是数字（19）。
+  // 对齐 App 的 oss_api.dart：sign = MD5(userId+fc名+res+2++0+nonce+ts)
+  const sign = md5Upper(`${userId}+${fcName}+res+2++0+${nonce}+${ts}`);
   const json = await callApi(server, '/api/services/app/ObjectStorage/GenerateTokenV2Async', {
     method: 'POST',
     headers: {
@@ -142,7 +144,9 @@ async function stsToken(server, token, userId, nonce) {
     body: JSON.stringify({ fc: fcNum, fr: 1, ft: 2, fe: '', fo: '0', nonce, ts, sign }),
   });
   const result = json?.result;
-  if (!result?.accessKeyId) throw new Error('获取 STS 凭证失败：返回里没有 accessKeyId');
+  if (!result?.accessKeyId) {
+    throw new Error(`获取 STS 凭证失败：${JSON.stringify(json).slice(0, 400)}`);
+  }
   return result;
 }
 
