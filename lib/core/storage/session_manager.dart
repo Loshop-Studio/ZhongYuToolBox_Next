@@ -32,6 +32,12 @@ class SessionManager extends ChangeNotifier {
   /// TB 令牌（10 分钟有效，懒获取）
   String _tbToken = '';
   DateTime? _tbTokenExpire;
+  String _tbTokenError = '';
+  String _tbInfoError = '';
+
+  /// 最近一次取 TB 令牌 / 账号信息失败的原因（成功时为空串）
+  String get tbTokenError => _tbTokenError;
+  String get tbInfoError => _tbInfoError;
 
   Timer? _refreshTimer;
   Future<bool>? _recovering;
@@ -298,7 +304,10 @@ class SessionManager extends ChangeNotifier {
       return _tbToken;
     }
     final zyToken = session.token;
-    if (zyToken.isEmpty) return '';
+    if (zyToken.isEmpty) {
+      _tbTokenError = '本地登录令牌为空，请重新登录';
+      return '';
+    }
     try {
       final data = await TbApi.getTbToken(
         code: account.schoolCode,
@@ -309,19 +318,36 @@ class SessionManager extends ChangeNotifier {
       _tbTokenExpire = DateTime.now().add(
         Duration(seconds: seconds > 60 ? seconds - 60 : seconds),
       );
+      _tbTokenError = '';
       return _tbToken;
-    } catch (_) {
+    } on TbApiException catch (error) {
+      _tbTokenError = error.message;
+      debugPrint('[TB] GetTbToken 失败：${error.code} ${error.message}');
+      return '';
+    } catch (error) {
+      _tbTokenError = '$error';
+      debugPrint('[TB] GetTbToken 异常：$error');
       return '';
     }
   }
 
   /// 我的账号信息（使用总时长等）；拿不到令牌或请求失败返回 null。
   Future<Map<String, dynamic>?> fetchTbInfo() async {
+    _tbInfoError = '';
     final token = await ensureTbToken();
-    if (token.isEmpty) return null;
+    if (token.isEmpty) {
+      _tbInfoError = _tbTokenError.isEmpty ? '无法获取 TB 令牌' : _tbTokenError;
+      return null;
+    }
     try {
       return await TbApi.getTbInfo(token);
-    } catch (_) {
+    } on TbApiException catch (error) {
+      _tbInfoError = error.message;
+      debugPrint('[TB] GetTbInfo 失败：${error.code} ${error.message}');
+      return null;
+    } catch (error) {
+      _tbInfoError = '$error';
+      debugPrint('[TB] GetTbInfo 异常：$error');
       return null;
     }
   }
@@ -533,6 +559,22 @@ class SessionManager extends ChangeNotifier {
     await _persistAccounts();
     notifyListeners();
     return updated;
+  }
+
+  /// 改密成功后把新密码写回本机账号。
+  ///
+  /// 账号列表里的密码是自动登录与 401 恢复用的，不同步的话改完密码
+  /// 下一次自动登录就会拿旧密码登录失败。
+  Future<void> updateSavedPassword(String password) async {
+    final account = currentAccount;
+    if (account == null) return;
+    final index = accounts.indexWhere((e) => e.id == account.id);
+    if (index < 0) return;
+    final updated = accounts[index].copyWith(password: password);
+    accounts[index] = updated;
+    currentAccount = updated;
+    await _persistAccounts();
+    notifyListeners();
   }
 
   Future<void> removeAccount(Account account) async {

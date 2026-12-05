@@ -10,8 +10,16 @@ import '../../features/about/changelog.dart';
 import '../../features/about/feedback_dialog.dart';
 import '../../features/about/update_prompt.dart';
 import '../../shared/widgets/common.dart';
+import '../../shared/widgets/md3e_shapes.dart';
+import '../../shared/widgets/md3e_surfaces.dart';
 
-/// 关于与支持（复刻 AboutView / DonateView）
+/// 关于与支持（复刻 AboutView / DonateView）。
+///
+/// 版式按 Material 3 Expressive 重做：
+/// - 顶部是 M3E 的「曲奇 / 花」形状家族底纹 + TB logo 徽标，形状会缓慢
+///   旋转呼吸，换主题色时整块底纹跟着走；
+/// - 下面用 [Md3eSection] 分组，条目之间不画分隔线；
+/// - 打开本页时循环播放 `assets/about_theme.ogg`（DYNAMITE 的 XM 转码）。
 class AboutPage extends StatefulWidget {
   const AboutPage({super.key});
 
@@ -32,6 +40,8 @@ class _AboutPageState extends State<AboutPage> {
     super.initState();
     _backgroundPlayer = Player();
     _backgroundPlayer.setPlaylistMode(PlaylistMode.loop);
+    // 背景音乐不该盖过别的声音，压低到 45%。
+    _backgroundPlayer.setVolume(45);
     _startBackgroundMusic();
     _loadChangelog();
     if (SessionManager.instance.isLoggedIn) {
@@ -40,12 +50,17 @@ class _AboutPageState extends State<AboutPage> {
   }
 
   Future<void> _loadUsage() async {
-    setState(() => _loadingUsage = true);
+    final session = SessionManager.instance;
+    setState(() {
+      _loadingUsage = true;
+      _usageText = '读取中…';
+    });
     try {
-      final info = await SessionManager.instance.fetchTbInfo();
+      final info = await session.fetchTbInfo();
       if (!mounted) return;
       if (info == null) {
-        setState(() => _usageText = '暂时无法获取');
+        final reason = session.tbInfoError;
+        setState(() => _usageText = '获取失败：$reason');
         return;
       }
       final seconds = (info['totalSeconds'] as num?)?.toInt() ?? 0;
@@ -60,6 +75,9 @@ class _AboutPageState extends State<AboutPage> {
           : '自 ${first.year}-${first.month.toString().padLeft(2, '0')}-'
                 '${first.day.toString().padLeft(2, '0')} 起，';
       setState(() => _usageText = '$from共 $days 天（$hours 小时）');
+    } catch (error) {
+      // 兜底：别把异常抛成未处理错误，但要把原因显示出来便于排查。
+      if (mounted) setState(() => _usageText = '获取失败：$error');
     } finally {
       if (mounted) setState(() => _loadingUsage = false);
     }
@@ -67,7 +85,7 @@ class _AboutPageState extends State<AboutPage> {
 
   Future<void> _startBackgroundMusic() async {
     try {
-      await _backgroundPlayer.open(Media('asset:///assets/about_theme.aac'));
+      await _backgroundPlayer.open(Media('asset:///assets/about_theme.ogg'));
     } catch (_) {
       // 音乐资源不可用时不影响关于页。
     }
@@ -137,110 +155,228 @@ class _AboutPageState extends State<AboutPage> {
         leading: BackButton(onPressed: () => Navigator.of(context).maybePop()),
         title: const Text('关于与支持'),
       ),
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: ListView(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            children: [
-              ListTile(
-                leading: const Icon(Icons.apps),
-                title: Row(
-                  children: [
-                    Flexible(child: Text(AppConfig.brandName)),
-                    if (AppConfig.isDev) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: const Text(
-                          '开发版',
-                          style: TextStyle(fontSize: 11),
-                        ),
-                      ),
-                    ],
-                  ],
+      body: AboutContent(
+        usageText: _usageText,
+        loadingUsage: _loadingUsage,
+        versionMessage: _versionMessage,
+        checking: _checking,
+        changelog: _changelog,
+        onLoadUsage: _loadUsage,
+        onCheckUpdate: _checkUpdate,
+        onFeedback: () => FeedbackDialog.show(context),
+        onOpenUrl: _openUrl,
+      ),
+    );
+  }
+}
+
+/// 关于页的纯展示部分：不碰网络、不碰播放器，方便单独渲染与测试。
+class AboutContent extends StatelessWidget {
+  const AboutContent({
+    super.key,
+    required this.usageText,
+    required this.loadingUsage,
+    required this.versionMessage,
+    required this.checking,
+    required this.changelog,
+    required this.onLoadUsage,
+    required this.onCheckUpdate,
+    required this.onFeedback,
+    required this.onOpenUrl,
+  });
+
+  final String usageText;
+  final bool loadingUsage;
+  final String versionMessage;
+  final bool checking;
+  final List<String> changelog;
+  final VoidCallback onLoadUsage;
+  final VoidCallback onCheckUpdate;
+  final VoidCallback onFeedback;
+  final ValueChanged<String> onOpenUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+          children: [
+            const AboutHero(),
+            const SizedBox(height: 28),
+            Md3eSection(
+              title: '应用',
+              children: [
+                Md3eTile(
+                  icon: Icons.timelapse,
+                  title: '使用时长',
+                  subtitle: usageText,
+                  showChevron: !loadingUsage,
+                  trailing: loadingUsage
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : null,
+                  onTap: loadingUsage ? null : onLoadUsage,
                 ),
-                subtitle: Text('版本 ${AppConfig.appVersion}'),
-              ),
-              ListTile(
-                leading: const Icon(Icons.timelapse),
-                title: const Text('使用时长'),
-                subtitle: Text(_usageText),
-                onTap: _loadingUsage ? null : _loadUsage,
-              ),
-              ListTile(
-                leading: const Icon(Icons.system_update_alt),
-                title: const Text('检查更新'),
-                subtitle: Text(
-                  _versionMessage.isEmpty ? '从服务器获取最新版本' : _versionMessage,
+                Md3eTile(
+                  icon: Icons.system_update_alt,
+                  title: '检查更新',
+                  subtitle: versionMessage.isEmpty
+                      ? '当前 ${AppConfig.appVersion} · 从服务器获取最新版本'
+                      : versionMessage,
+                  showChevron: !checking,
+                  trailing: checking
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : null,
+                  onTap: checking ? null : onCheckUpdate,
                 ),
-                trailing: _checking
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : null,
-                onTap: _checking ? null : _checkUpdate,
-              ),
-              const Divider(),
-              const ListTile(
-                leading: Icon(Icons.info_outline),
-                title: Text('说明'),
-                subtitle: Text(
-                  '本工具用于快捷查看中育账号资源，与中育智慧（无锡）数字技术有限公司及其关联公司无关。',
-                ),
-              ),
-              ListTile(
-                leading: const Icon(Icons.bug_report_outlined),
-                title: const Text('问题反馈'),
-                subtitle: const Text('直接提交问题与截图，我们会在后台处理'),
-                onTap: () => FeedbackDialog.show(context),
-              ),
-              ListTile(
-                leading: const Icon(Icons.groups_outlined),
-                title: const Text('交流群'),
-                subtitle: const Text('QQ 群 ${AppConfig.supportQqGroup}'),
-              ),
-              ListTile(
-                leading: const Icon(Icons.code),
-                title: const Text('项目主页'),
-                subtitle: Text(AppConfig.projectUrl),
-                onTap: () => _openUrl(AppConfig.projectUrl),
-              ),
-              ListTile(
-                leading: const Icon(Icons.favorite_outline),
-                title: const Text('支持作者'),
-                subtitle: const Text('打赏与赞助（爱发电）'),
-                onTap: () => _openUrl('https://afdian.com/a/loshopwu'),
-              ),
-              const Divider(),
-              if (_changelog.isNotEmpty) ...[
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
-                  child: Text(
-                    '更新日志',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                ),
-                for (final line in _changelog)
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.history, size: 18),
-                    title: Text(line, style: const TextStyle(fontSize: 13)),
-                  ),
               ],
+            ),
+            Md3eSection(
+              title: '支持与反馈',
+              children: [
+                Md3eTile(
+                  icon: Icons.bug_report_outlined,
+                  title: '问题反馈',
+                  subtitle: '直接提交问题与截图，我们会在后台处理',
+                  showChevron: true,
+                  onTap: onFeedback,
+                ),
+                const Md3eTile(
+                  icon: Icons.groups_outlined,
+                  title: '交流群',
+                  subtitle: 'QQ 群 ${AppConfig.supportQqGroup}',
+                ),
+                Md3eTile(
+                  icon: Icons.code,
+                  title: '项目主页',
+                  subtitle: AppConfig.projectUrl,
+                  showChevron: true,
+                  onTap: () => onOpenUrl(AppConfig.projectUrl),
+                ),
+                Md3eTile(
+                  icon: Icons.favorite_outline,
+                  title: '支持作者',
+                  subtitle: '打赏与赞助（爱发电）',
+                  tint: scheme.primary,
+                  showChevron: true,
+                  onTap: () => onOpenUrl('https://afdian.com/a/loshopwu'),
+                ),
+              ],
+            ),
+            if (changelog.isNotEmpty)
+              Md3eSection(
+                title: '更新日志',
+                children: [
+                  for (final line in changelog)
+                    Md3eTile(
+                      icon: Icons.history,
+                      title: line,
+                      subtitle: '最新一版更新内容',
+                    ),
+                ],
+              ),
+            const Md3eSection(
+              title: '声明',
+              children: [
+                Md3eTile(
+                  icon: Icons.info_outline,
+                  title: '与官方无关',
+                  subtitle: '本工具用于快捷查看中育账号资源，与中育智慧（无锡）数字技术有限公司及其关联公司无关。',
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Made with ♥ by Loshop Studio',
+                textAlign: TextAlign.center,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 关于页头部：M3E 形状家族底纹 + TB logo + 名称 / 版本。
+class AboutHero extends StatelessWidget {
+  const AboutHero({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return Column(
+      children: [
+        SizedBox(
+          height: 280,
+          child: Stack(
+            alignment: Alignment.center,
+            children: const [
+              Md3eExpressiveBackdrop(diameter: 272),
+              Md3eLogoBadge(size: 100),
             ],
           ),
         ),
-      ),
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(
+                AppConfig.brandName,
+                textAlign: TextAlign.center,
+                style: textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.2,
+                ),
+              ),
+            ),
+            if (AppConfig.isDev) ...[
+              const SizedBox(width: 8),
+              Md3eTag(
+                '开发版',
+                color: scheme.tertiaryContainer,
+                foreground: scheme.onTertiaryContainer,
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          alignment: WrapAlignment.center,
+          children: [
+            Md3eTag(
+              '版本 ${AppConfig.appVersion}',
+              icon: Icons.tag,
+              color: scheme.surfaceContainerHighest,
+              foreground: scheme.onSurfaceVariant,
+            ),
+            Md3eTag(
+              '中育Toolbox',
+              icon: Icons.school_outlined,
+              color: scheme.surfaceContainerHighest,
+              foreground: scheme.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ],
     );
   }
 }
