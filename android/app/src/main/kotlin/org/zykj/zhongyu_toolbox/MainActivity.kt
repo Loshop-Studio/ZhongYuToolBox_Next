@@ -42,7 +42,16 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "installApk" -> {
                     val path = call.argument<String>("path") ?: ""
-                    result.success(installApk(path))
+                    try {
+                        installApk(path)
+                        result.success(true)
+                    } catch (error: Exception) {
+                        result.error(
+                            "install_failed",
+                            error.message ?: error.toString(),
+                            null,
+                        )
+                    }
                 }
 
                 else -> result.notImplemented()
@@ -149,22 +158,39 @@ class MainActivity : FlutterActivity() {
     }
 
     /// 拉起系统安装器安装已下载的 APK（走 FileProvider，适配 Android 7+）
-    private fun installApk(path: String): Boolean {
-        if (path.isEmpty()) return false
+    private fun installApk(path: String) {
+        if (path.isEmpty()) throw IllegalArgumentException("更新包路径为空")
         val file = File(path)
-        if (!file.exists()) return false
-        return try {
-            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(intent)
-            true
-        } catch (_: Exception) {
-            false
+        if (!file.exists() || file.length() == 0L) {
+            throw IllegalArgumentException("更新包不存在或为空：$path")
         }
+
+        // Android 8+ 必须允许本应用「安装未知应用」，否则系统会直接拒绝且没有任何提示
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName"),
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            } catch (_: Exception) {
+                // 打不开设置页也没关系，下面的异常会把原因告诉用户
+            }
+            throw IllegalStateException(
+                "请先允许「安装未知应用」，再回来点一次「下载更新」",
+            )
+        }
+
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startActivity(intent)
     }
 }
 

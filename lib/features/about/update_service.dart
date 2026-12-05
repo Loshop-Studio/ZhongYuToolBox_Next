@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../../data/api/tb_api.dart';
@@ -45,13 +46,32 @@ class UpdateService {
   /// Windows：启动更新器（当前进程随后需要退出）
   static Future<void> applyWindowsUpdate(String zipPath) async {
     if (!Platform.isWindows) return;
+
+    if (!File(zipPath).existsSync()) {
+      throw TbApiException('update_missing', '更新包找不到：$zipPath');
+    }
+
     final exePath = Platform.resolvedExecutable;
     final installDir = File(exePath).parent.path;
-    final scriptPath = '${Directory.systemTemp.path}\\tb-update\\update.ps1';
-    final script = await rootBundle.loadString('assets/updater/update.ps1');
+    final scriptDir = Directory(
+      '${Directory.systemTemp.path}${Platform.pathSeparator}tb-update',
+    );
+    if (!scriptDir.existsSync()) scriptDir.createSync(recursive: true);
+    final scriptPath =
+        '${scriptDir.path}${Platform.pathSeparator}update.ps1';
+
+    String script;
+    try {
+      script = await rootBundle.loadString('assets/updater/update.ps1');
+    } catch (error) {
+      throw TbApiException(
+        'no_updater',
+        '当前安装包里没有更新器（assets/updater/update.ps1），请到官网下载完整版后手动更新',
+      );
+    }
     await File(scriptPath).writeAsString(script, flush: true);
 
-    await Process.start(
+    final process = await Process.start(
       'powershell.exe',
       <String>[
         '-NoProfile',
@@ -70,14 +90,35 @@ class UpdateService {
       ],
       mode: ProcessStartMode.detached,
     );
+    debugPrint('[update] updater pid=${process.pid} zip=$zipPath dir=$installDir');
   }
 
-  /// Android：把 APK 交给系统安装器
-  static Future<bool> installAndroidApk(String apkPath) async {
-    final ok = await _appChannel.invokeMethod<bool>('installApk', {
-      'path': apkPath,
-    });
-    return ok ?? false;
+  /// Windows：走原生 `exit` 通道硬退出（与托盘「退出」同一条路径，
+  /// 避免这里用 dart 的 exit() 触发 ANGLE/D3D11 析构死循环）。
+  /// 原生通道不可用时兜底直接退出。
+  static Future<void> requestWindowsExit() async {
+    try {
+      await _appChannel
+          .invokeMethod<void>('exit')
+          .timeout(const Duration(seconds: 3));
+    } catch (_) {
+      exit(0);
+    }
+  }
+
+  /// Android：把 APK 交给系统安装器。
+  /// 失败时抛 [TbApiException]，message 就是原生侧的具体原因（例如没开「安装未知应用」）。
+  static Future<void> installAndroidApk(String apkPath) async {
+    try {
+      await _appChannel.invokeMethod<void>('installApk', {'path': apkPath});
+    } on PlatformException catch (error) {
+      throw TbApiException(error.code, error.message ?? '调起安装器失败');
+    } on MissingPluginException {
+      throw const TbApiException(
+        'no_channel',
+        '当前安装包不支持应用内安装，请前往官网下载最新版',
+      );
+    }
   }
 }
 

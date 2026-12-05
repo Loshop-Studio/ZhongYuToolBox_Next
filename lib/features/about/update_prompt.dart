@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -71,22 +72,43 @@ class UpdatePrompt {
     }
 
     final progress = ValueNotifier<double>(0);
-    final dialogFuture = showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('正在下载更新'),
-        content: ValueListenableBuilder<double>(
-          valueListenable: progress,
-          builder: (_, value, _) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              LinearProgressIndicator(value: value > 0 ? value : null),
-              const SizedBox(height: 12),
-              Text('${(value * 100).toStringAsFixed(0)}%'),
-            ],
-          ),
-        ),
+    BuildContext? dialogContext;
+    var dialogClosed = false;
+
+    // 关键：用对话框自己的 context 关闭它。
+    // 用外面的 context 调 Navigator.pop 在嵌套 Navigator / 启动弹窗场景下会 pop 错路由，
+    // 对话框永远不消失 → 表现就是「100% 之后卡死」。
+    void closeDialog() {
+      if (dialogClosed) return;
+      dialogClosed = true;
+      final ctx = dialogContext;
+      if (ctx != null && ctx.mounted) Navigator.of(ctx).pop();
+    }
+
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) {
+          dialogContext = ctx;
+          return PopScope(
+            canPop: false,
+            child: AlertDialog(
+              title: const Text('正在下载更新'),
+              content: ValueListenableBuilder<double>(
+                valueListenable: progress,
+                builder: (_, value, _) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    LinearProgressIndicator(value: value > 0 ? value : null),
+                    const SizedBox(height: 12),
+                    Text('${(value * 100).toStringAsFixed(0)}%'),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
 
@@ -97,40 +119,45 @@ class UpdatePrompt {
           if (total > 0) progress.value = received / total;
         },
       );
-      if (context.mounted) Navigator.of(context).pop();
-      await dialogFuture;
+      closeDialog();
 
       if (Platform.isWindows) {
         await UpdateService.applyWindowsUpdate(path);
-        exit(0);
+        // 用原生通道退出：它会先等 Dart 侧收尾，再由原生 TerminateProcess 硬退出，
+        // 不会卡在窗口析构里（那样更新器会一直等不到进程结束 → 看起来就是卡死）。
+        await UpdateService.requestWindowsExit();
       } else {
         await UpdateService.installAndroidApk(path);
       }
     } catch (error) {
+      closeDialog();
       if (context.mounted) {
-        Navigator.of(context).pop();
-        await showDialog<void>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('更新失败'),
-            content: Text('$error'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('关闭'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  Navigator.of(dialogContext).pop();
-                  await openDownloadPage();
-                },
-                child: const Text('前往官网下载'),
-              ),
-            ],
-          ),
-        );
+        await _showError(context, '$error');
       }
     }
+  }
+
+  static Future<void> _showError(BuildContext context, String message) {
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('更新失败'),
+        content: SelectableText(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('关闭'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              Navigator.of(dialogContext).pop();
+              await openDownloadPage();
+            },
+            child: const Text('前往官网下载'),
+          ),
+        ],
+      ),
+    );
   }
 
   static Future<void> openDownloadPage() async {
