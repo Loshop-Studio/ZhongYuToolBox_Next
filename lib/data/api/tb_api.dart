@@ -136,14 +136,25 @@ class TbApi {
     defaultValue: 'https://tbapi.loshop.com.cn',
   );
 
-  /// 构建时注入（--dart-define=TB_SIGN_SECRET=…）
-  static const String _secret = String.fromEnvironment(
-    'TB_SIGN_SECRET',
-    defaultValue: 'tb-dev-secret-placeholder',
-  );
+  /// 签名密钥：构建时注入（--dart-define=TB_SIGN_SECRET=…）；
+  /// debug 下没注入时回落到进程环境变量，方便本地点 VS Code 的 Run/Debug 按钮直接跑。
+  static final String _secret = _resolveSecret();
 
   static const String _placeholderSecret = 'tb-dev-secret-placeholder';
   static bool _warnedPlaceholder = false;
+
+  static String _resolveSecret() {
+    const compiled = String.fromEnvironment(
+      'TB_SIGN_SECRET',
+      defaultValue: '',
+    );
+    if (compiled.isNotEmpty) return compiled;
+    if (kDebugMode) {
+      final fromEnv = Platform.environment['TB_SIGN_SECRET']?.trim() ?? '';
+      if (fromEnv.isNotEmpty) return fromEnv;
+    }
+    return _placeholderSecret;
+  }
 
   static final Dio _dio = Dio(
     BaseOptions(
