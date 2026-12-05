@@ -8,6 +8,32 @@
             "program": "lib/main.dart",
             "cwd": "${workspaceFolder}",
             "deviceId": "windows",
+            "flutterMode": "debug",
+            "toolArgs": [
+                "--dart-define=TB_CHANNEL=stable",
+                "--dart-define=TB_SIGN_SECRET=${env:TB_SIGN_SECRET}"
+            ]
+        },
+        {
+            "name": "Flutter: Windows (Dev 通道)",
+            "type": "dart",
+            "request": "launch",
+            "program": "lib/main.dart",
+            "cwd": "${workspaceFolder}",
+            "deviceId": "windows",
+            "flutterMode": "debug",
+            "toolArgs": [
+                "--dart-define=TB_CHANNEL=dev",
+                "--dart-define=TB_SIGN_SECRET=${env:TB_SIGN_SECRET}"
+            ]
+        },
+        {
+            "name": "Flutter: Windows (Debug, 无签名)",
+            "type": "dart",
+            "request": "launch",
+            "program": "lib/main.dart",
+            "cwd": "${workspaceFolder}",
+            "deviceId": "windows",
             "flutterMode": "debug"
         }
     ]

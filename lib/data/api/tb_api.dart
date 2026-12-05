@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../core/config/app_config.dart';
 
@@ -141,6 +142,9 @@ class TbApi {
     defaultValue: 'tb-dev-secret-placeholder',
   );
 
+  static const String _placeholderSecret = 'tb-dev-secret-placeholder';
+  static bool _warnedPlaceholder = false;
+
   static final Dio _dio = Dio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 20),
@@ -196,6 +200,13 @@ class TbApi {
   }) async {
     final bodyText = body == null ? '' : jsonEncode(body);
     final bodyBytes = utf8.encode(bodyText);
+    if (kDebugMode && _secret == _placeholderSecret && !_warnedPlaceholder) {
+      _warnedPlaceholder = true;
+      debugPrint(
+        '[TbApi] 正在使用占位签名密钥，服务端会返回 401 invalid_sign；'
+        '本地调试请用 --dart-define=TB_SIGN_SECRET=<管理台里的 secret_client>（见 tool/run_debug.ps1）。',
+      );
+    }
     final ts = (DateTime.now().millisecondsSinceEpoch ~/ 1000).toString();
     final nonce = _nonce();
     final canonicalQuery = _canonicalQuery(params);
@@ -239,12 +250,30 @@ class TbApi {
     }
     final error = map['error'];
     if (error is Map) {
-      throw TbApiException(
-        (error['code'] ?? 'unknown').toString(),
-        (error['message'] ?? '请求失败').toString(),
-      );
+      final code = (error['code'] ?? 'unknown').toString();
+      final message = (error['message'] ?? '请求失败').toString();
+      if (code == 'invalid_sign' ||
+          code == 'missing_sign' ||
+          code == 'expired_ts' ||
+          code == 'replay') {
+        throw TbApiException(code, _signHint(code, message));
+      }
+      throw TbApiException(code, message);
     }
     throw TbApiException('http_${response.statusCode}', '请求失败（${response.statusCode}）');
+  }
+
+  static String _signHint(String code, String message) {
+    switch (code) {
+      case 'expired_ts':
+        return '$message（检查电脑/手机的系统时间是否准确）';
+      case 'replay':
+        return '请求重复提交，请重试';
+      default:
+        return '签名校验失败：$message。'
+            '本地调试需要带 --dart-define=TB_SIGN_SECRET=<管理台「签名密钥」里的 secret_client>，'
+            '可以直接用 tool/run_debug.ps1 启动。';
+    }
   }
 
   /// 记录一次使用（不再做封禁判定）
