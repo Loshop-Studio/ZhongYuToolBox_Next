@@ -27,6 +27,7 @@ import 'qa_session_card.dart';
 import 'qa_unread_store.dart';
 import 'quora_board_upload.dart';
 import 'ask_question_picker.dart';
+import 'board/board_studio_flag.dart';
 import 'board/music/music_compose_page.dart';
 import 'board/video/video_compose_page.dart';
 import 'board_editor_page.dart';
@@ -332,16 +333,18 @@ class _QaPageState extends State<QaPage> {
                         icon: Icons.image_search,
                         onSelected: _startImageSearch,
                       ),
-                      FabMenuItem(
-                        label: '导入音乐提问',
-                        icon: Icons.music_note,
-                        onSelected: _startMusicQuestion,
-                      ),
-                      FabMenuItem(
-                        label: '导入视频提问',
-                        icon: Icons.movie_outlined,
-                        onSelected: _startVideoQuestion,
-                      ),
+                      if (boardStudioEntryEnabled) ...[
+                        FabMenuItem(
+                          label: '导入音乐提问',
+                          icon: Icons.music_note,
+                          onSelected: _startMusicQuestion,
+                        ),
+                        FabMenuItem(
+                          label: '导入视频提问',
+                          icon: Icons.movie_outlined,
+                          onSelected: _startVideoQuestion,
+                        ),
+                      ],
                       for (final action in actions)
                         FabMenuItem(
                           label: action.action.label,

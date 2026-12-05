@@ -36,6 +36,11 @@ void main() {
       'lavfi',
       '-i',
       'sine=frequency=440:duration=4',
+      // 故意让音频成为 0 号流、视频成为 1 号流：覆盖“绝对流序号被当成 0:v:N”的回归。
+      '-map',
+      '1:a:0',
+      '-map',
+      '0:v:0',
       '-c:v',
       'libx264',
       '-preset',

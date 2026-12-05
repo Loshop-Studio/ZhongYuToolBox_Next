@@ -79,7 +79,9 @@ class VideoFrameExtractor {
       '-i',
       source,
       '-map',
-      '0:v:${probe.videoStreamIndex}',
+      // 0:v:N 的 N 是“第几个视频流”，不是文件里的绝对流序号；
+      // 音频在前、视频在后的文件用绝对序号会得到 "matches no streams"。
+      '0:v:0',
       '-an',
       '-vf',
       filters.join(','),
@@ -238,6 +240,7 @@ class VideoFrameExtractor {
         .where((line) => !line.startsWith('frame='))
         .where((line) => !line.startsWith('video:'))
         .where((line) => line != 'Conversion failed!')
+        .where((line) => !line.startsWith('To ignore this'))
         .toList();
     if (lines.isEmpty) return '';
     final last = lines.last;

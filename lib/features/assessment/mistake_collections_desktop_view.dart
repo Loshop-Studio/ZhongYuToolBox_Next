@@ -72,6 +72,16 @@ class _MistakeCollectionsDesktopViewState
       setState(() {
         _collections = rows;
         _collectionsLoading = false;
+        // 重命名后刷新选中错题集的名字。
+        if (_collection != null) {
+          final id = _collectionId(_collection);
+          for (final row in rows) {
+            if (_collectionId(row) == id) {
+              _collection = row;
+              break;
+            }
+          }
+        }
         // 选中的错题集被删掉了就回到一级。
         if (_collection != null &&
             !rows.any(
@@ -232,6 +242,12 @@ class _MistakeCollectionsDesktopViewState
             onRetry: _loadCollections,
             onRefresh: _loadCollections,
             onSelect: _selectCollection,
+            onSecondaryTap: (position, collection) => showCollectionContextMenu(
+              context,
+              position,
+              collection,
+              onChanged: _loadCollections,
+            ),
           ),
         ),
       ],

@@ -2,14 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/plugins/plugin_models.dart';
 import '../../core/responsive/breakpoints.dart';
 import '../../core/theme/app_motion.dart';
-import '../../core/theme/app_theme.dart';
 import '../../core/storage/app_file_store.dart';
 import '../../core/util/file_saver.dart';
 import '../../data/api/note_api.dart';
@@ -344,14 +342,9 @@ class _NoteDetailBodyState extends State<NoteDetailBody> {
             children: [
               PageView.builder(
                 controller: _pageController,
-                // Desktop uses wheel/right-drag on the canvas, so the page
-                // carousel must not steal horizontal drags or wheel events.
-                physics: switch (defaultTargetPlatform) {
-                  TargetPlatform.windows ||
-                  TargetPlatform.linux ||
-                  TargetPlatform.macOS => const NeverScrollableScrollPhysics(),
-                  _ => null,
-                },
+                // 横向手势全部留给笔记画布/图片平移；翻页只用左右箭头，
+                // 移动端和桌面端都不再通过滑动翻页。
+                physics: const NeverScrollableScrollPhysics(),
                 itemCount: _pages.length,
                 onPageChanged: (value) => setState(() => _index = value),
                 itemBuilder: (context, index) {
@@ -474,6 +467,7 @@ class _OriginalsStrip extends StatelessWidget {
               itemCount: urls.length,
               separatorBuilder: (_, __) => const SizedBox(width: 8),
               itemBuilder: (context, index) {
+                final scheme = Theme.of(context).colorScheme;
                 return GestureDetector(
                   onTap: () => _openPreview(context, index),
                   child: ClipRRect(
@@ -486,7 +480,7 @@ class _OriginalsStrip extends StatelessWidget {
                       errorWidget: (_, __, ___) => Container(
                         width: 68,
                         height: 68,
-                        color: AppColors.field,
+                        color: scheme.surfaceContainerHighest,
                         child: const Icon(
                           Icons.broken_image_outlined,
                           size: 18,

@@ -4,11 +4,15 @@ import 'package:go_router/go_router.dart';
 import '../../core/responsive/breakpoints.dart';
 import '../../core/storage/local_store.dart';
 import '../../data/api/mistake_v2_api.dart';
+import '../../data/models/mistake_filter.dart';
 import '../../data/models/mistake_v2.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/master_detail_stage.dart';
 import 'mistake_collections_desktop_view.dart';
+import 'mistake_create_page.dart';
+import 'mistake_filter_sheet.dart';
 import 'mistake_pages.dart';
+import 'mistake_review_home.dart';
 import 'mistake_v2_detail_view.dart';
 import 'mistake_widgets.dart';
 
@@ -66,8 +70,9 @@ class _MistakeBookEntryPageState extends State<MistakeBookEntryPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_version == null)
+    if (_version == null) {
       return const Scaffold(body: LoadingView(text: '正在准备错题本…'));
+    }
     return _version == 'v2' ? const MistakeV2Page() : const MistakeBooksPage();
   }
 }
@@ -79,20 +84,26 @@ class MistakeV2Page extends StatefulWidget {
   State<MistakeV2Page> createState() => _MistakeV2PageState();
 }
 
-class _MistakeV2PageState extends State<MistakeV2Page> {
+class _MistakeV2PageState extends State<MistakeV2Page>
+    with SingleTickerProviderStateMixin {
   final ScrollController _scrollController = ScrollController();
+  final GlobalKey<MistakeReviewHomeViewState> _homeKey =
+      GlobalKey<MistakeReviewHomeViewState>();
+  late final TabController _tabController;
+  int _tabIndex = 0;
   bool _loading = true;
   bool _loadingMore = false;
   String? _error;
   List<MistakeTopic> _topics = const [];
   List<MistakeItemV2> _items = const [];
   MistakeItemV2? _selectedItem;
-  Set<int> _selectedTopics = <int>{};
+  MistakeFilter _filter = MistakeFilter.empty;
   int _total = 0;
   bool get _hasMore => _items.length < _total;
 
   @override
   void dispose() {
+    _tabController.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -100,8 +111,32 @@ class _MistakeV2PageState extends State<MistakeV2Page> {
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(length: 3, vsync: this)
+      ..addListener(_onTabChanged);
     _scrollController.addListener(_onScroll);
     _load();
+  }
+
+  void _onTabChanged() {
+    if (_tabController.index == _tabIndex) return;
+    setState(() => _tabIndex = _tabController.index);
+  }
+
+  Future<({List<MistakeItemV2> items, int total})> _search({
+    int skipCount = 0,
+  }) {
+    return MistakeV2Api.search(
+      skipCount: skipCount,
+      topicIds: _filter.topicIds.toList(),
+      diff: _filter.diffList,
+      attainedLevel: _filter.attainedList,
+      errorReason: _filter.errorList,
+      tagIdList: _filter.tagIds.toList(),
+      haveNoTag: _filter.haveNoTag,
+      timeType: _filter.timeType,
+      startTime: _filter.startTime,
+      endTime: _filter.endTime,
+    );
   }
 
   Future<void> _load() async {
@@ -111,9 +146,7 @@ class _MistakeV2PageState extends State<MistakeV2Page> {
     });
     try {
       final topics = await MistakeV2Api.getTopics();
-      final result = await MistakeV2Api.search(
-        topicIds: _selectedTopics.toList(),
-      );
+      final result = await _search();
       if (!mounted) return;
       setState(() {
         _topics = topics;
@@ -135,10 +168,7 @@ class _MistakeV2PageState extends State<MistakeV2Page> {
     if (_loadingMore || _loading || !_hasMore) return;
     setState(() => _loadingMore = true);
     try {
-      final result = await MistakeV2Api.search(
-        topicIds: _selectedTopics.toList(),
-        skipCount: _items.length,
-      );
+      final result = await _search(skipCount: _items.length);
       if (!mounted) return;
       setState(() {
         _items = [..._items, ...result.items];
@@ -166,45 +196,73 @@ class _MistakeV2PageState extends State<MistakeV2Page> {
     });
   }
 
-  Future<void> _filter() async {
-    final result = await showModalBottomSheet<Set<int>>(
-      context: context,
-      useRootNavigator: true,
-      isScrollControlled: true,
-      builder: (context) =>
-          _TopicFilterSheet(topics: _topics, selected: _selectedTopics),
-    );
-    if (result == null) return;
-    setState(() {
-      _selectedTopics = result;
-      _selectedItem = null;
-    });
+  Future<void> _openFilter() async {
+    try {
+      final tags = await MistakeV2Api.getMyTags();
+      if (!mounted) return;
+      final topics = _topics.isEmpty ? await MistakeV2Api.getTopics() : _topics;
+      if (!mounted) return;
+      final result = await showMistakeFilter(
+        context,
+        initial: _filter,
+        topics: topics,
+        tags: tags,
+      );
+      if (result == null) return;
+      setState(() {
+        _filter = result;
+        _selectedItem = null;
+      });
+      await _load();
+    } catch (e) {
+      if (mounted) showToast(context, e.toString());
+    }
+  }
+
+  Future<void> _createMistake() async {
+    final id = await showCreateMistake(context);
+    if (id == null || id <= 0 || !mounted) return;
     await _load();
+    if (!mounted) return;
+    await context.push('/mistake-v2/item/$id?custom=true');
+    if (mounted) await _load();
   }
 
   @override
   Widget build(BuildContext context) {
     final desktop = context.isDesktopLayout;
-    return DefaultTabController(
-      length: 3,
-      child: Scaffold(
-        appBar: AppBar(
-          leading: BackButton(
-            onPressed: () => Navigator.of(context).maybePop(),
-          ),
-          title: const Text('错题本'),
-          bottom: const TabBar(
-            tabs: [
-              Tab(text: '首页'),
-              Tab(text: '所有错题'),
-              Tab(text: '错题集'),
-            ],
-          ),
-          actions: [
+    return Scaffold(
+      appBar: AppBar(
+        leading: BackButton(onPressed: () => Navigator.of(context).maybePop()),
+        title: const Text('错题本'),
+        bottom: TabBar(
+          controller: _tabController,
+          tabs: const [
+            Tab(text: '首页'),
+            Tab(text: '所有错题'),
+            Tab(text: '错题集'),
+          ],
+        ),
+        actions: [
+          if (_tabIndex == 0)
             IconButton(
-              tooltip: '筛选科目',
-              onPressed: _topics.isEmpty ? null : _filter,
-              icon: const Icon(Icons.filter_list),
+              tooltip: '刷新',
+              onPressed: () => _homeKey.currentState?.refresh(),
+              icon: const Icon(Icons.refresh),
+            ),
+          if (_tabIndex == 1) ...[
+            IconButton(
+              tooltip: '添加错题',
+              onPressed: _createMistake,
+              icon: const Icon(Icons.add),
+            ),
+            IconButton(
+              tooltip: '筛选',
+              onPressed: _openFilter,
+              icon: Badge(
+                isLabelVisible: _filter.isActive,
+                child: const Icon(Icons.filter_list),
+              ),
             ),
             IconButton(
               tooltip: '刷新',
@@ -212,22 +270,23 @@ class _MistakeV2PageState extends State<MistakeV2Page> {
               icon: const Icon(Icons.refresh),
             ),
           ],
-        ),
-        body: TabBarView(
-          children: [
-            const _ReviewHomeTab(),
-            desktop
-                ? _buildAllMistakesDesktop(context)
-                : Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 980),
-                      child: _body(),
-                    ),
+        ],
+      ),
+      body: TabBarView(
+        controller: _tabController,
+        children: [
+          MistakeReviewHomeView(key: _homeKey),
+          desktop
+              ? _buildAllMistakesDesktop(context)
+              : Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 980),
+                    child: _body(),
                   ),
-            const _CollectionsTab(),
-          ],
-        ),
+                ),
+          const _CollectionsTab(),
+        ],
       ),
     );
   }
@@ -270,9 +329,7 @@ class _MistakeV2PageState extends State<MistakeV2Page> {
       child: Align(
         alignment: Alignment.centerLeft,
         child: Text(
-          _selectedTopics.isEmpty
-              ? '全部科目 · 共 $_total 道'
-              : '已筛选 ${_selectedTopics.length} 个科目 · 共 $_total 道',
+          _filter.isActive ? '已筛选 · 共 $_total 道' : '全部科目 · 共 $_total 道',
           style: Theme.of(context).textTheme.labelSmall?.copyWith(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
@@ -374,146 +431,17 @@ class _AllMistakesPlaceholder extends StatelessWidget {
   }
 }
 
-class _TopicFilterSheet extends StatefulWidget {
-  const _TopicFilterSheet({required this.topics, required this.selected});
-  final List<MistakeTopic> topics;
-  final Set<int> selected;
-  @override
-  State<_TopicFilterSheet> createState() => _TopicFilterSheetState();
-}
-
 void _openMistake(BuildContext context, MistakeItemV2 item) {
+  final topicId = (item.raw['topicId'] as num?)?.toInt();
   final query = Uri(
     queryParameters: {
       'custom': item.isCustom.toString(),
       'stem': item.stemShoot,
+      if (topicId != null) 'topic': '$topicId',
+      if ((item.title ?? '').trim().isNotEmpty) 'title': item.title!.trim(),
     },
   ).query;
   context.push('/mistake-v2/item/${item.id}?$query');
-}
-
-class _ReviewHomeTab extends StatefulWidget {
-  const _ReviewHomeTab();
-  @override
-  State<_ReviewHomeTab> createState() => _ReviewHomeTabState();
-}
-
-class _ReviewHomeTabState extends State<_ReviewHomeTab> {
-  bool _loading = true;
-  String? _error;
-  Map<String, dynamic>? _data;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final data = await MistakeV2Api.getReviewHome();
-      if (!mounted) return;
-      setState(() {
-        _data = data;
-        _loading = false;
-      });
-    } catch (e) {
-      if (mounted)
-        setState(() {
-          _error = e.toString();
-          _loading = false;
-        });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_loading) return const LoadingView(text: '正在加载复习概览…');
-    if (_error != null) return ErrorView(message: _error!, onRetry: _load);
-    final data = _data ?? const <String, dynamic>{};
-    final performance = data['performance'] is Map
-        ? Map<String, dynamic>.from(data['performance'])
-        : const <String, dynamic>{};
-    final modes = [
-      ('推荐练习', data['recommend']),
-      ('待加强', data['needStrengthen']),
-      ('巩固中', data['consolidating']),
-      ('已掌握', data['mastered']),
-    ];
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
-        children: [
-          Text('复习概览', style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 8),
-          Text((performance['summaryText'] ?? '暂无复习概览').toString()),
-          const SizedBox(height: 16),
-          for (final entry in modes) ...[
-            _ReviewModeCard(name: entry.$1, data: entry.$2),
-            const Divider(height: 1),
-          ],
-          const SizedBox(height: 12),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Wrap(
-              spacing: 24,
-              runSpacing: 12,
-              children: [
-                _Metric(label: '新增错题', value: performance['newMistakeCount']),
-                _Metric(
-                  label: '练习题数',
-                  value: performance['practiceQuestionCount'],
-                ),
-                _Metric(label: '复习天数', value: performance['practiceDayCount']),
-                _Metric(
-                  label: '连续复习',
-                  value: performance['continuousReviewDays'],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ReviewModeCard extends StatelessWidget {
-  const _ReviewModeCard({required this.name, required this.data});
-  final String name;
-  final dynamic data;
-  @override
-  Widget build(BuildContext context) {
-    final map = data is Map
-        ? Map<String, dynamic>.from(data)
-        : const <String, dynamic>{};
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      leading: const Icon(Icons.school_outlined),
-      title: Text(name),
-      subtitle: Text((map['description'] ?? '').toString()),
-      trailing: Text('${map['count'] ?? 0} 题'),
-    );
-  }
-}
-
-class _Metric extends StatelessWidget {
-  const _Metric({required this.label, required this.value});
-  final String label;
-  final dynamic value;
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text('${value ?? 0}', style: Theme.of(context).textTheme.titleLarge),
-      Text(label, style: Theme.of(context).textTheme.bodySmall),
-    ],
-  );
 }
 
 class _CollectionsTab extends StatelessWidget {
@@ -606,6 +534,11 @@ class _CollectionsMobileState extends State<_CollectionsMobile> {
                 builder: (_) =>
                     MistakeCollectionItemsPage(collection: collection),
               ),
+            ),
+            onLongPress: (collection) => showCollectionActionsSheet(
+              context,
+              collection,
+              onChanged: _load,
             ),
           ),
         ),
@@ -775,75 +708,55 @@ class _MistakeCollectionItemsPageState
   }
 }
 
-class _TopicFilterSheetState extends State<_TopicFilterSheet> {
-  late Set<int> _selected = {...widget.selected};
-  @override
-  Widget build(BuildContext context) => SafeArea(
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  '筛选科目',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-                ),
-              ),
-              TextButton(
-                onPressed: () => setState(_selected.clear),
-                child: const Text('清空'),
-              ),
-            ],
-          ),
-          Flexible(
-            child: SingleChildScrollView(
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final topic in widget.topics)
-                    FilterChip(
-                      label: Text('${topic.name} ${topic.count}'),
-                      selected: _selected.contains(topic.id),
-                      onSelected: (value) => setState(
-                        () => value
-                            ? _selected.add(topic.id)
-                            : _selected.remove(topic.id),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: () => Navigator.pop(context, _selected),
-              child: const Text('应用筛选'),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-class MistakeV2DetailPage extends StatelessWidget {
+class MistakeV2DetailPage extends StatefulWidget {
   const MistakeV2DetailPage({
     super.key,
     required this.itemId,
     required this.custom,
     this.fallbackStem = '',
+    this.topicId,
+    this.title,
   });
 
   final String itemId;
   final bool custom;
   final String fallbackStem;
+  final int? topicId;
+  final String? title;
+
+  @override
+  State<MistakeV2DetailPage> createState() => _MistakeV2DetailPageState();
+}
+
+class _MistakeV2DetailPageState extends State<MistakeV2DetailPage> {
+  int _reload = 0;
+
+  Future<void> _edit() async {
+    final id = int.tryParse(widget.itemId) ?? 0;
+    if (id <= 0) return;
+    try {
+      final detail = await MistakeV2Api.getDetail(
+        widget.itemId,
+        custom: widget.custom,
+      );
+      if (!mounted) return;
+      if (detail == null) {
+        showToast(context, '加载错题详情失败');
+        return;
+      }
+      final updated = await showEditMistake(
+        context,
+        detail: detail,
+        custom: widget.custom,
+        itemId: id,
+        topicId: widget.topicId,
+        title: widget.title,
+      );
+      if (updated && mounted) setState(() => _reload++);
+    } catch (e) {
+      if (mounted) showToast(context, e.toString());
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -852,16 +765,26 @@ class MistakeV2DetailPage extends StatelessWidget {
         title: const Text('错题详情'),
         actions: [
           IconButton(
+            tooltip: '编辑错题',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: _edit,
+          ),
+          IconButton(
             tooltip: '加入错题集',
             icon: const Icon(Icons.create_new_folder_outlined),
-            onPressed: () => addMistakeItemToCollection(context, itemId),
+            onPressed: () => addMistakeItemToCollection(
+              context,
+              widget.itemId,
+              custom: widget.custom,
+            ),
           ),
         ],
       ),
       body: MistakeV2DetailView(
-        itemId: itemId,
-        custom: custom,
-        fallbackStem: fallbackStem,
+        key: ValueKey<String>('${widget.itemId}-$_reload'),
+        itemId: widget.itemId,
+        custom: widget.custom,
+        fallbackStem: widget.fallbackStem,
       ),
     );
   }

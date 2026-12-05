@@ -41,19 +41,31 @@ Future<AskQuestionSelection?> showAskQuestionPicker(
       ),
     );
   }
+  // 抽屉挂在根 Navigator 上：调用方在 AppShell 的分支 Navigator 里，
+  // 若用默认的就近 Navigator，抽屉会被限制在 body 区域、停在底部 tab 上沿。
   return showModalBottomSheet<AskQuestionSelection>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
     builder: (ctx) {
       final inset = MediaQuery.viewInsetsOf(ctx).bottom;
-      final height = (MediaQuery.sizeOf(ctx).height - inset) * 0.82;
+      // 抽屉自己顶到屏幕底部了，底部安全区（手势条 / 横条）要在内容里让出来，
+      // 否则「取消 / 下一步」会压在系统手势区上。
+      final safeBottom = MediaQuery.viewPaddingOf(ctx).bottom;
+      final height =
+          (MediaQuery.sizeOf(ctx).height - inset - safeBottom) * 0.82;
       return Padding(
         padding: EdgeInsets.only(bottom: inset),
-        child: SizedBox(
-          height: height,
-          child: _AskQuestionForm(loadCourses: loader),
+        child: SafeArea(
+          top: false,
+          left: false,
+          right: false,
+          child: SizedBox(
+            height: height,
+            child: _AskQuestionForm(loadCourses: loader),
+          ),
         ),
       );
     },

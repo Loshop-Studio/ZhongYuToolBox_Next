@@ -110,6 +110,15 @@ install(DIRECTORY "${NATIVE_ASSETS_DIR}"
    DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
    COMPONENT Runtime)
 
+# JS 插件运行时：把 windows/runner/runtime/node 复制到可执行文件旁的 runtime/。
+# 目录不存在时跳过，开发期仍可用 PATH 里的 node。
+set(JS_PLUGIN_RUNTIME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/runner/runtime")
+if(EXISTS "${JS_PLUGIN_RUNTIME_DIR}")
+  install(DIRECTORY "${JS_PLUGIN_RUNTIME_DIR}/"
+    DESTINATION "${CMAKE_INSTALL_PREFIX}/runtime"
+    COMPONENT Runtime)
+endif()
+
 # Fully re-copy the assets directory on each build to avoid having stale files
 # from a previous install.
 set(FLUTTER_ASSET_DIR_NAME "flutter_assets")

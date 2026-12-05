@@ -1,0 +1,184 @@
+// GENERATED FILE - do not edit by hand.
+// tool/tb_schema/gen_factory.py
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+
+Widget? buildGeneratedTbWidget(
+  String type,
+  Map<String, Object?> props,
+  List<Widget> children,
+  ThemeData theme,
+) {
+  switch (type) {
+__CASES__
+  }
+  return null;
+}
+
+Key? _key(Object? value) => value == null ? null : ValueKey<String>(value.toString());
+
+String? _str(Object? value) => value?.toString();
+
+int? _int(Object? value) {
+  if (value is num) return value.toInt();
+  return int.tryParse(value?.toString() ?? '');
+}
+
+double? _double(Object? value) {
+  if (value is num) return value.toDouble();
+  return double.tryParse(value?.toString() ?? '');
+}
+
+num? _num(Object? value) => value is num ? value : num.tryParse(value?.toString() ?? '');
+
+bool? _bool(Object? value) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  if (value is String) return value == 'true' || value == '1';
+  return null;
+}
+
+Color? _color(Object? value, ThemeData theme) {
+  if (value is num) return Color(value.toInt());
+  if (value is! String) return null;
+  final scheme = theme.colorScheme;
+  final semantic = switch (value) {
+    'primary' => scheme.primary,
+    'onPrimary' => scheme.onPrimary,
+    'primaryContainer' => scheme.primaryContainer,
+    'secondary' => scheme.secondary,
+    'surface' => scheme.surface,
+    'onSurface' => scheme.onSurface,
+    'onSurfaceVariant' => scheme.onSurfaceVariant,
+    'outline' => scheme.outline,
+    'error' => scheme.error,
+    _ => null,
+  };
+  if (semantic != null) return semantic;
+  var text = value.startsWith('#') ? value.substring(1) : value;
+  if (text.length == 6) text = 'FF$text';
+  final parsed = int.tryParse(text, radix: 16);
+  return parsed == null ? null : Color(parsed);
+}
+
+EdgeInsets? _insets(Object? value) {
+  if (value is num) return EdgeInsets.all(value.toDouble());
+  if (value is List) {
+    final values = value.whereType<num>().map((e) => e.toDouble()).toList();
+    if (values.length == 1) return EdgeInsets.all(values[0]);
+    if (values.length == 2) {
+      return EdgeInsets.symmetric(horizontal: values[0], vertical: values[1]);
+    }
+    if (values.length == 4) {
+      return EdgeInsets.fromLTRB(values[0], values[1], values[2], values[3]);
+    }
+  }
+  return null;
+}
+
+Alignment? _alignment(Object? value) {
+  final text = value?.toString();
+  return switch (text) {
+    'topLeft' => Alignment.topLeft,
+    'topCenter' => Alignment.topCenter,
+    'topRight' => Alignment.topRight,
+    'centerLeft' => Alignment.centerLeft,
+    'center' => Alignment.center,
+    'centerRight' => Alignment.centerRight,
+    'bottomLeft' => Alignment.bottomLeft,
+    'bottomCenter' => Alignment.bottomCenter,
+    'bottomRight' => Alignment.bottomRight,
+    _ => null,
+  };
+}
+
+BorderRadius? _radius(Object? value) {
+  if (value is num) return BorderRadius.circular(value.toDouble());
+  return null;
+}
+
+BoxConstraints? _constraints(Object? value) {
+  if (value is! Map) return null;
+  return BoxConstraints(
+    minWidth: _double(value['minWidth']) ?? 0,
+    minHeight: _double(value['minHeight']) ?? 0,
+    maxWidth: _double(value['maxWidth']) ?? double.infinity,
+    maxHeight: _double(value['maxHeight']) ?? double.infinity,
+  );
+}
+
+Duration? _duration(Object? value) {
+  final ms = _int(value);
+  return ms == null ? null : Duration(milliseconds: ms);
+}
+
+Curve? _curve(Object? value) {
+  return switch (value?.toString()) {
+    'easeIn' => Curves.easeIn,
+    'easeOut' => Curves.easeOut,
+    'easeInOut' => Curves.easeInOut,
+    'bounceOut' => Curves.bounceOut,
+    _ => null,
+  };
+}
+
+FontWeight? _fontWeight(Object? value) {
+  return switch (value?.toString()) {
+    'w300' => FontWeight.w300,
+    'w400' || 'normal' => FontWeight.w400,
+    'w500' => FontWeight.w500,
+    'w600' => FontWeight.w600,
+    'w700' || 'bold' => FontWeight.w700,
+    'w800' => FontWeight.w800,
+    _ => null,
+  };
+}
+
+T? _enum<T extends Enum>(List<T> values, Object? value) {
+  if (value == null) return null;
+  final name = value.toString();
+  for (final item in values) {
+    if (item.name == name) return item;
+  }
+  return null;
+}
+
+IconData _iconData(Object? value) {
+  return switch (value?.toString()) {
+    'add' => Icons.add,
+    'arrow_back' => Icons.arrow_back,
+    'check' => Icons.check,
+    'close' => Icons.close,
+    'delete' => Icons.delete_outline,
+    'edit' => Icons.edit_outlined,
+    'home' => Icons.home_outlined,
+    'info' => Icons.info_outline,
+    'menu' => Icons.menu,
+    'more' => Icons.more_horiz,
+    'person' => Icons.person_outline,
+    'search' => Icons.search,
+    'settings' => Icons.settings_outlined,
+    'share' => Icons.share_outlined,
+    'star' => Icons.star_outline,
+    _ => Icons.extension_outlined,
+  };
+}
+
+Widget? _child(Object? value, List<Widget> children) {
+  if (children.isNotEmpty) return children.first;
+  return null;
+}
+
+List<Widget>? _children(Object? value, List<Widget> children) => children;
+
+TextStyle? _textStyle(Object? value, ThemeData theme) {
+  if (value is! Map) return null;
+  return TextStyle(
+    fontSize: _double(value['fontSize']),
+    color: _color(value['color'], theme),
+    fontWeight: _fontWeight(value['fontWeight']),
+    height: _double(value['height']),
+    letterSpacing: _double(value['letterSpacing']),
+  );
+}
+

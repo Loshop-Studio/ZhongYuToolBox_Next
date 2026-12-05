@@ -6,7 +6,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/html/question_html.dart';
 import '../../core/network/api_exception.dart';
-import '../../core/theme/app_theme.dart';
 import '../../core/util/formatters.dart';
 import '../../core/util/urls.dart';
 import '../../data/api/mistake_api.dart';
@@ -189,6 +188,7 @@ class _MistakeItemsPageState extends State<MistakeItemsPage> {
   }
 
   Widget _buildBody() {
+    final scheme = Theme.of(context).colorScheme;
     if (_loading) return const LoadingView(text: '正在加载错题…');
     if (_error != null) return ErrorView(message: _error!, onRetry: _load);
     if (_items.isEmpty) {
@@ -217,7 +217,7 @@ class _MistakeItemsPageState extends State<MistakeItemsPage> {
                     height: 64,
                     child: item.stemShoot.isEmpty
                         ? Container(
-                            color: AppColors.field,
+                            color: scheme.surfaceContainerHighest,
                             child: const Icon(Icons.image_outlined, size: 20),
                           )
                         : CachedNetworkImage(
@@ -226,7 +226,7 @@ class _MistakeItemsPageState extends State<MistakeItemsPage> {
                             ),
                             fit: BoxFit.cover,
                             errorWidget: (_, __, ___) => Container(
-                              color: AppColors.field,
+                              color: scheme.surfaceContainerHighest,
                               child: const Icon(
                                 Icons.broken_image_outlined,
                                 size: 18,
@@ -245,12 +245,15 @@ class _MistakeItemsPageState extends State<MistakeItemsPage> {
                       item.source.isEmpty ? '错题 ${index + 1}' : item.source,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+                      style: TextStyle(fontSize: 14, color: scheme.onSurface),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       formatDateTime(item.creationTime),
-                      style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),

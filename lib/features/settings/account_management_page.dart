@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/storage/session_manager.dart';
-import '../../core/theme/app_theme.dart';
 import '../../data/models/account.dart';
 import '../../shared/widgets/common.dart';
 import '../auth/account_tile.dart';
@@ -73,6 +72,7 @@ class _AccountManagementPageState extends State<AccountManagementPage> {
   @override
   Widget build(BuildContext context) {
     final accounts = _session.accounts;
+    final error = Theme.of(context).colorScheme.error;
     return Scaffold(
       appBar: AppBar(
         leading: BackButton(onPressed: () => Navigator.of(context).maybePop()),
@@ -130,11 +130,8 @@ class _AccountManagementPageState extends State<AccountManagementPage> {
                   ),
               const Divider(height: 32),
               ListTile(
-                leading: const Icon(Icons.logout, color: AppColors.danger),
-                title: const Text(
-                  '退出登录',
-                  style: TextStyle(color: AppColors.danger),
-                ),
+                leading: Icon(Icons.logout, color: error),
+                title: Text('退出登录', style: TextStyle(color: error)),
                 subtitle: const Text('账号仍会保留，可随时一键登录'),
                 onTap: _logout,
               ),

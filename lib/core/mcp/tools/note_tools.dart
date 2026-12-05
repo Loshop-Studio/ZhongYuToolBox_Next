@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
 import '../../mcp/mcp_registry.dart';
 import '../../mcp/mcp_tool.dart';
 import '../../mcp/mcp_tool_utils.dart';
@@ -6,6 +10,7 @@ import '../../../data/api/teacher_share_api.dart';
 import '../../../data/models/note.dart';
 import '../../../data/models/teacher_share.dart';
 import '../../../features/resources/note_export_service.dart';
+import '../../../features/resources/pdf_note_service.dart';
 
 /// 云笔记 / 教师分享类工具。
 void registerNoteTools(McpToolRegistry registry) {
@@ -156,11 +161,27 @@ void registerNoteTools(McpToolRegistry registry) {
       properties: {
         'name': strProp('笔记名称'),
         'parentId': strProp('父文件夹 id，默认 0（根目录）', defaultValue: '0'),
+        'pdfPath': strProp('可选：本机 PDF 路径，提供时逐页导入'),
       },
       required: ['name'],
       run: (call) async {
         final name = call.requireString('name');
         final parentId = call.stringOr('parentId', '0');
+        final pdfPath = call.optString('pdfPath');
+        if (pdfPath != null && pdfPath.trim().isNotEmpty) {
+          final file = File(pdfPath);
+          if (!await file.exists()) throw McpToolException('文件不存在：$pdfPath');
+          final bytes = await file.readAsBytes();
+          await PdfNoteService.importFiles(
+            files: [NoteImportFile(name: file.uri.pathSegments.last, bytes: bytes)],
+            noteName: name,
+            parentId: parentId,
+            onProgress: (percent, text) {
+              debugPrint('[tb_notes_import_pdf] $percent% $text');
+            },
+          );
+          return {'ok': true, 'name': name, 'parentId': parentId, 'pdf': file.uri.pathSegments.last};
+        }
         await NoteApi.createNote(name, parentId);
         return {'ok': true, 'name': name, 'parentId': parentId};
       },
@@ -473,3 +494,5 @@ List<Map<String, Object?>> _buildTree(List<NoteItem> nodes) {
     for (final node in orphans) {..._noteSummary(node), 'orphan': true},
   ];
 }
+
+

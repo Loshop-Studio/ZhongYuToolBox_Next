@@ -21,6 +21,7 @@ Future<void> showImagePreview(
   required String url,
   String name = '',
   Uint8List? bytes,
+  String overlayUrl = '',
 }) {
   return showGeneralDialog<void>(
     context: context,
@@ -28,8 +29,12 @@ Future<void> showImagePreview(
     barrierLabel: '关闭图片预览',
     barrierColor: const Color(0xD9363636),
     transitionDuration: const Duration(milliseconds: 160),
-    pageBuilder: (_, _, _) =>
-        ImagePreviewOverlay(url: url, name: name, bytes: bytes),
+    pageBuilder: (_, _, _) => ImagePreviewOverlay(
+      url: url,
+      name: name,
+      bytes: bytes,
+      overlayUrl: overlayUrl,
+    ),
     transitionBuilder: (context, animation, secondaryAnimation, child) {
       return FadeTransition(opacity: animation, child: child);
     },
@@ -42,6 +47,7 @@ class ImagePreviewOverlay extends StatefulWidget {
     required this.url,
     this.name = '',
     this.bytes,
+    this.overlayUrl = '',
   });
 
   /// 原始地址：可以是 OSS 相对路径、完整 http(s) 地址或 data:image/...。
@@ -52,6 +58,9 @@ class ImagePreviewOverlay extends StatefulWidget {
 
   /// 本地图片（截图、剪贴板）优先于 [url]。
   final Uint8List? bytes;
+
+  /// 批改 PNG 等叠加层：按底图尺寸原样叠在上面一起预览。
+  final String overlayUrl;
 
   @override
   State<ImagePreviewOverlay> createState() => _ImagePreviewOverlayState();
@@ -65,6 +74,7 @@ class _ImagePreviewOverlayState extends State<ImagePreviewOverlay> {
   bool _saving = false;
   late final Uint8List? _bytes;
   late final String _displayUrl;
+  late final String _overlayUrl;
   late final String _name;
 
   @override
@@ -76,6 +86,10 @@ class _ImagePreviewOverlayState extends State<ImagePreviewOverlay> {
     _displayUrl = _bytes != null || isData || raw.startsWith('blob:')
         ? ''
         : imageDisplayUrl(absoluteOssUrl(raw));
+    final overlayRaw = widget.overlayUrl.trim();
+    _overlayUrl = overlayRaw.isEmpty
+        ? ''
+        : imageDisplayUrl(absoluteOssUrl(overlayRaw));
     _name = _saveName(widget.name, raw);
   }
 
@@ -159,13 +173,48 @@ class _ImagePreviewOverlayState extends State<ImagePreviewOverlay> {
       );
     }
     if (_displayUrl.isEmpty) return _errorView('图片地址不可用');
-    return CachedNetworkImage(
-      imageUrl: _displayUrl,
-      cacheManager: ZyImageCacheManager.instance,
+    if (_overlayUrl.isEmpty) {
+      return CachedNetworkImage(
+        imageUrl: _displayUrl,
+        cacheManager: ZyImageCacheManager.instance,
+        fit: BoxFit.contain,
+        placeholder: (_, _) =>
+            const Center(child: CircularProgressIndicator(color: Colors.white)),
+        errorWidget: (_, _, _) => _errorView('图片加载失败'),
+      );
+    }
+
+    // 带批改层：先按答案图的原始比例排好 Stack，再整体缩放到屏幕，
+    // 这样批改 PNG 和答案图在预览里仍然严丝合缝。
+    return FittedBox(
       fit: BoxFit.contain,
-      placeholder: (_, _) =>
-          const Center(child: CircularProgressIndicator(color: Colors.white)),
-      errorWidget: (_, _, _) => _errorView('图片加载失败'),
+      child: Stack(
+        children: [
+          CachedNetworkImage(
+            imageUrl: _displayUrl,
+            cacheManager: ZyImageCacheManager.instance,
+            fit: BoxFit.contain,
+            placeholder: (_, _) => const SizedBox(
+              width: 320,
+              height: 240,
+              child: Center(
+                child: CircularProgressIndicator(color: Colors.white),
+              ),
+            ),
+            errorWidget: (_, _, _) =>
+                SizedBox(width: 320, height: 240, child: _errorView('图片加载失败')),
+          ),
+          Positioned.fill(
+            child: CachedNetworkImage(
+              imageUrl: _overlayUrl,
+              cacheManager: ZyImageCacheManager.instance,
+              fit: BoxFit.fill,
+              placeholder: (_, _) => const SizedBox.shrink(),
+              errorWidget: (_, _, _) => const SizedBox.shrink(),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

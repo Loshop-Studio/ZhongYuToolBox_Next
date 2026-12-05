@@ -202,7 +202,7 @@ void registerMistakeTools(McpToolRegistry registry) {
       category: '错题本',
       readOnly: true,
       run: (call) async {
-        return await MistakeV2Api.getReviewHome();
+        return (await MistakeV2Api.getReviewHome()).toJson();
       },
     ),
     mcpTool(

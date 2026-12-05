@@ -429,6 +429,19 @@ class _PageUploader {
   /// 第一条上传成功的资源会带回 OSS 根路径，笔记的 fileUrl 用它。
   String noteRoot = '';
 
+  Future<String> _uploadWithRetry(Future<String> Function() action) async {
+    for (var attempt = 1; ; attempt += 1) {
+      try {
+        return await action();
+      } catch (error) {
+        final text = error.toString();
+        final throttled = text.contains('Throttl') || text.contains('flow control');
+        if (!throttled || attempt >= 6) rethrow;
+        await Future<void>.delayed(Duration(milliseconds: 1500 * attempt));
+      }
+    }
+  }
+
   Future<void> addPage(Uint8List imageBytes, {required String source}) async {
     // 必须先加水印再算摘要：descriptor/router 内的 sha256 覆盖的是水印后的
     // 字节，否则笔记打开时校验会对不上。
@@ -461,17 +474,19 @@ class _PageUploader {
       final remoteName = entry.type == 0
           ? PdfNoteService._imgFilename
           : entry.rel;
-      final url = await OssApi.uploadBytes(
-        bytes: entry.bytes,
-        fileName: '$pageHash/$remoteName',
-        userId: userId,
-        fc: 'note_v2',
-        mime: entry.type == 0
-            ? 'image/webp'
-            : (entry.rel.endsWith('.png')
-                  ? 'image/png'
-                  : 'application/octet-stream'),
-        nonceInput: fileId,
+      final url = await _uploadWithRetry(
+        () => OssApi.uploadBytes(
+          bytes: entry.bytes,
+          fileName: '$pageHash/$remoteName',
+          userId: userId,
+          fc: 'note_v2',
+          mime: entry.type == 0
+              ? 'image/webp'
+              : (entry.rel.endsWith('.png')
+                    ? 'image/png'
+                    : 'application/octet-stream'),
+          nonceInput: fileId,
+        ),
       );
       if (noteRoot.isEmpty) {
         final suffix = '$pageHash/$remoteName';
@@ -505,3 +520,4 @@ class _PageUploader {
     _pagesDone++;
   }
 }
+

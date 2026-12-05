@@ -6,7 +6,6 @@ import '../../core/network/api_exception.dart';
 import '../../core/plugins/plugin_manager.dart';
 import '../../core/plugins/plugin_models.dart';
 import '../../core/responsive/breakpoints.dart';
-import '../../core/theme/app_theme.dart';
 import '../../core/util/formatters.dart';
 import '../../data/api/note_api.dart';
 import '../../data/models/note.dart';
@@ -590,6 +589,8 @@ class _NoteBrowserState extends State<NoteBrowser> {
   }
 
   Widget _buildBreadcrumb() {
+    // 面包屑的强调色跟随 MD 动态配色（Material You / 系统强调色）。
+    final scheme = Theme.of(context).colorScheme;
     if (_allMode) {
       return SizedBox(
         height: 42,
@@ -597,11 +598,7 @@ class _NoteBrowserState extends State<NoteBrowser> {
           padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(
             children: [
-              const Icon(
-                Icons.list_alt_outlined,
-                size: 16,
-                color: AppColors.primary,
-              ),
+              Icon(Icons.list_alt_outlined, size: 16, color: scheme.primary),
               const SizedBox(width: 8),
               const Text(
                 '全部笔记',
@@ -627,10 +624,10 @@ class _NoteBrowserState extends State<NoteBrowser> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               itemCount: _crumbs.length,
-              separatorBuilder: (_, __) => const Icon(
+              separatorBuilder: (ctx, __) => Icon(
                 Icons.chevron_right,
                 size: 16,
-                color: AppColors.textSecondary,
+                color: Theme.of(ctx).colorScheme.onSurfaceVariant,
               ),
               itemBuilder: (context, index) {
                 final crumb = _crumbs[index];
@@ -649,8 +646,8 @@ class _NoteBrowserState extends State<NoteBrowser> {
                         style: TextStyle(
                           fontSize: 13,
                           color: last
-                              ? AppColors.textPrimary
-                              : AppColors.textSecondary,
+                              ? scheme.onSurface
+                              : scheme.onSurfaceVariant,
                           fontWeight: last ? FontWeight.w600 : FontWeight.w400,
                         ),
                       ),
@@ -837,11 +834,9 @@ class _NoteSearchPageState extends State<NoteSearchPage> {
       separatorBuilder: (_, __) => const Divider(height: 1, indent: 56),
       itemBuilder: (context, index) {
         final note = _results[index];
+        final scheme = Theme.of(context).colorScheme;
         return ListTile(
-          leading: const Icon(
-            Icons.description_outlined,
-            color: AppColors.primary,
-          ),
+          leading: Icon(Icons.description_outlined, color: scheme.primary),
           title: Text(
             note.fileName,
             maxLines: 1,
@@ -950,10 +945,11 @@ class _NoteRecyclePageState extends State<NoteRecyclePage> {
       separatorBuilder: (_, __) => const Divider(height: 1, indent: 56),
       itemBuilder: (context, index) {
         final note = _notes[index];
+        final scheme = Theme.of(context).colorScheme;
         return ListTile(
-          leading: const Icon(
+          leading: Icon(
             Icons.description_outlined,
-            color: AppColors.textSecondary,
+            color: scheme.onSurfaceVariant,
           ),
           title: Text(
             note.fileName,
@@ -963,10 +959,7 @@ class _NoteRecyclePageState extends State<NoteRecyclePage> {
           subtitle: Text('创建时间 ${formatDateTime(note.createTime)}'),
           trailing: IconButton(
             tooltip: '彻底删除',
-            icon: const Icon(
-              Icons.delete_forever_outlined,
-              color: AppColors.danger,
-            ),
+            icon: Icon(Icons.delete_forever_outlined, color: scheme.error),
             onPressed: () => _delete(note),
           ),
         );

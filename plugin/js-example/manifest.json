@@ -1,0 +1,32 @@
+{
+  "id": "com.example.node.demo",
+  "name": "JS 插件示例",
+  "version": "1.0.0",
+  "author": "ZhongYuToolBox",
+  "description": "用 Node + 声明式 UI 树渲染的插件示例。",
+  "runtime": "node",
+  "entry": "index.js",
+  "pages": [
+    {
+      "id": "home",
+      "title": "JS 插件示例",
+      "export": "Home"
+    },
+    {
+      "id": "showcase",
+      "title": "MD3 组件展示",
+      "entry": "showcase.js",
+      "export": "Showcase"
+    }
+  ],
+  "actions": [
+    {
+      "id": "open",
+      "posId": "Homepage:Menu",
+      "label": "JS 插件示例",
+      "icon": "code",
+      "pageId": "home",
+      "order": 10
+    }
+  ]
+}

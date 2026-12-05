@@ -64,6 +64,16 @@ class _VideoComposePageState extends State<VideoComposePage> {
   void initState() {
     super.initState();
     unawaited(_init());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _pickVideoOnEnter());
+  }
+
+  Future<void> _pickVideoOnEnter() async {
+    try {
+      final picked = await _pickVideo();
+      if (!picked && mounted) Navigator.of(context).maybePop();
+    } catch (error) {
+      if (mounted) setState(() => _error = '$error');
+    }
   }
 
   Future<void> _init() async {
@@ -81,14 +91,13 @@ class _VideoComposePageState extends State<VideoComposePage> {
   bool get _decoderAvailable =>
       NativeVideoDecoder.isSupported || _tools != null;
 
-  bool get _ready =>
-      _decoderAvailable && _videoPath != null && _probe != null;
+  bool get _ready => _decoderAvailable && _videoPath != null && _probe != null;
 
   int get _startMs => (_startSeconds * 1000).round();
 
   int get _durationMs => (_durationSeconds * 1000).round();
 
-  Future<void> _pickVideo() async {
+  Future<bool> _pickVideo() async {
     final picked = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: const <String>[
@@ -109,7 +118,7 @@ class _VideoComposePageState extends State<VideoComposePage> {
       ],
     );
     final file = picked?.files.singleOrNull;
-    if (file?.path == null) return;
+    if (file?.path == null) return false;
     final path = file!.path!;
     setState(() {
       _videoPath = path;
@@ -128,7 +137,7 @@ class _VideoComposePageState extends State<VideoComposePage> {
         if (tools == null) throw StateError('未找到 ffmpeg，请先在设置中指定路径');
         probe = await probeVideo(tools, path);
       }
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _probe = probe;
         _probing = false;
@@ -141,12 +150,13 @@ class _VideoComposePageState extends State<VideoComposePage> {
         if (_durationSeconds > maxSeconds) _durationSeconds = maxSeconds;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _probing = false;
         _error = '$error';
       });
     }
+    return true;
   }
 
   Future<void> _pickOutputDirectory() async {
@@ -258,7 +268,9 @@ class _VideoComposePageState extends State<VideoComposePage> {
   Future<void> _sendAll() async {
     if (_busy) return;
     final ready = _parts
-        .where((part) => part.status == _PartStatus.ready && part.result != null)
+        .where(
+          (part) => part.status == _PartStatus.ready && part.result != null,
+        )
         .toList();
     if (ready.isEmpty) return;
     setState(() {
@@ -361,7 +373,9 @@ class _VideoComposePageState extends State<VideoComposePage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      LinearProgressIndicator(value: _percent == 0 ? null : _percent),
+                      LinearProgressIndicator(
+                        value: _percent == 0 ? null : _percent,
+                      ),
                       const SizedBox(height: 4),
                       Text(_stage, style: theme.textTheme.labelSmall),
                     ],
@@ -430,18 +444,27 @@ class _VideoComposePageState extends State<VideoComposePage> {
               padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
               child: Column(
                 children: [
-                  ListTile(
-                    dense: true,
-                    title: Text('每秒帧数', style: theme.textTheme.bodyMedium),
-                    trailing: SegmentedButton<int>(
-                      segments: const <ButtonSegment<int>>[
-                        ButtonSegment<int>(value: 15, label: Text('15fps')),
-                        ButtonSegment<int>(value: 12, label: Text('12fps')),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '每秒帧数',
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                        ),
+                        SegmentedButton<int>(
+                          segments: const <ButtonSegment<int>>[
+                            ButtonSegment<int>(value: 15, label: Text('15fps')),
+                            ButtonSegment<int>(value: 12, label: Text('12fps')),
+                          ],
+                          selected: <int>{_fps},
+                          onSelectionChanged: _busy
+                              ? null
+                              : (value) => setState(() => _fps = value.first),
+                        ),
                       ],
-                      selected: <int>{_fps},
-                      onSelectionChanged: _busy
-                          ? null
-                          : (value) => setState(() => _fps = value.first),
                     ),
                   ),
                   SwitchListTile.adaptive(
@@ -513,10 +536,7 @@ class _VideoComposePageState extends State<VideoComposePage> {
                   ListTile(
                     dense: true,
                     leading: const Icon(Icons.folder_outlined),
-                    title: Text(
-                      '生成目录',
-                      style: theme.textTheme.bodyMedium,
-                    ),
+                    title: Text('生成目录', style: theme.textTheme.bodyMedium),
                     subtitle: Text(
                       _outputRoot.isEmpty ? '（默认）' : _outputRoot,
                       maxLines: 1,
@@ -588,7 +608,10 @@ class _VideoComposePageState extends State<VideoComposePage> {
             children: [
               if (_busy)
                 Expanded(
-                  child: OutlinedButton(onPressed: _cancel, child: const Text('取消')),
+                  child: OutlinedButton(
+                    onPressed: _cancel,
+                    child: const Text('取消'),
+                  ),
                 )
               else if (_parts.any((part) => part.status == _PartStatus.sent))
                 Expanded(
@@ -605,9 +628,7 @@ class _VideoComposePageState extends State<VideoComposePage> {
                 child: FilledButton.icon(
                   onPressed: _busy || !_ready
                       ? null
-                      : _parts.any(
-                          (part) => part.status == _PartStatus.ready,
-                        )
+                      : _parts.any((part) => part.status == _PartStatus.ready)
                       ? _sendAll
                       : _generate,
                   icon: Icon(
@@ -618,9 +639,7 @@ class _VideoComposePageState extends State<VideoComposePage> {
                   label: Text(
                     _busy
                         ? _stage
-                        : _parts.any(
-                            (part) => part.status == _PartStatus.ready,
-                          )
+                        : _parts.any((part) => part.status == _PartStatus.ready)
                         ? '发送全部'
                         : '生成画板',
                   ),

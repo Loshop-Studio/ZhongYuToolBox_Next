@@ -1,0 +1,5 @@
+node_modules/
+.zytb-data/
+dist/
+*.tgz
+*.zytbplugin

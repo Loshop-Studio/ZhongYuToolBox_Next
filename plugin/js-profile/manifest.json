@@ -1,0 +1,26 @@
+{
+  "id": "com.example.node.profile",
+  "name": "个人信息",
+  "version": "1.0.0",
+  "author": "ZhongYuToolBox",
+  "description": "读取并修改当前账号的个人信息（Node/JS 版）。",
+  "runtime": "node",
+  "entry": "index.js",
+  "pages": [
+    {
+      "id": "profile",
+      "title": "个人信息",
+      "export": "Profile"
+    }
+  ],
+  "actions": [
+    {
+      "id": "open",
+      "posId": "Homepage:UserCard",
+      "label": "个人信息",
+      "icon": "person",
+      "pageId": "profile",
+      "order": 10
+    }
+  ]
+}

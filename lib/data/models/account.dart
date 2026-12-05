@@ -10,6 +10,9 @@ class Account {
     this.realName = '',
     this.photo = '',
     this.userId = '',
+    this.providerPluginId = '',
+    this.providerId = '',
+    this.providerInput = const <String, Object?>{},
     this.lastLoginAt,
   });
 
@@ -22,7 +25,13 @@ class Account {
   final String realName;
   final String photo;
   final String userId;
+  final String providerPluginId;
+  final String providerId;
+  final Map<String, Object?> providerInput;
   final DateTime? lastLoginAt;
+
+  bool get isPluginProvider =>
+      providerPluginId.isNotEmpty && providerId.isNotEmpty;
 
   /// 同一学校 + 同一用户视为一个账号
   String get id => '${origin}|${userId.isNotEmpty ? userId : userName}';
@@ -50,6 +59,9 @@ class Account {
     String? realName,
     String? photo,
     String? userId,
+    String? providerPluginId,
+    String? providerId,
+    Map<String, Object?>? providerInput,
     DateTime? lastLoginAt,
   }) {
     return Account(
@@ -62,6 +74,9 @@ class Account {
       realName: realName ?? this.realName,
       photo: photo ?? this.photo,
       userId: userId ?? this.userId,
+      providerPluginId: providerPluginId ?? this.providerPluginId,
+      providerId: providerId ?? this.providerId,
+      providerInput: providerInput ?? this.providerInput,
       lastLoginAt: lastLoginAt ?? this.lastLoginAt,
     );
   }
@@ -77,6 +92,11 @@ class Account {
       realName: (json['realName'] ?? '').toString(),
       photo: (json['photo'] ?? '').toString(),
       userId: (json['userId'] ?? '').toString(),
+      providerPluginId: (json['providerPluginId'] ?? '').toString(),
+      providerId: (json['providerId'] ?? '').toString(),
+      providerInput: json['providerInput'] is Map
+          ? Map<String, Object?>.from(json['providerInput'] as Map)
+          : const <String, Object?>{},
       lastLoginAt: DateTime.tryParse((json['lastLoginAt'] ?? '').toString()),
     );
   }
@@ -91,6 +111,9 @@ class Account {
         'realName': realName,
         'photo': photo,
         'userId': userId,
+        'providerPluginId': providerPluginId,
+        'providerId': providerId,
+        'providerInput': providerInput,
         'lastLoginAt': lastLoginAt?.toIso8601String() ?? '',
       };
 }
@@ -120,3 +143,4 @@ class DiscoverResult {
     );
   }
 }
+

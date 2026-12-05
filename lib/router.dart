@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/storage/session_manager.dart';
-import 'core/plugins/plugin_runtime_page.dart';
+import 'core/plugins/runtime/plugin_runtime_page.dart';
 import 'features/about/about_page.dart';
 import 'features/assessment/assessment_page.dart';
 import 'features/assessment/exam_detail_page.dart';
@@ -34,6 +34,7 @@ import 'features/resources/resources_page.dart';
 import 'features/settings/account_management_page.dart';
 import 'features/settings/settings_page.dart';
 import 'features/settings/plugin_manager_page.dart';
+import 'features/settings/proxy_settings_page.dart';
 import 'features/settings/webview_settings_page.dart';
 import 'features/shell/app_shell.dart';
 import 'features/study/article_page.dart';
@@ -69,7 +70,10 @@ final GoRouter appRouter = GoRouter(
     final path = state.matchedLocation;
     // 登录页同时是「切换账号」入口，登录态下也要能进入
     final isAuthRoute = path == '/login' || path.startsWith('/add-account');
-    if (!loggedIn && !isAuthRoute) return '/login';
+    // 登录页有「设置」入口；代理配错导致登录不上时，也要能进去改回来。
+    final isSettingsRoute =
+        path == '/settings' || path.startsWith('/settings/');
+    if (!loggedIn && !isAuthRoute && !isSettingsRoute) return '/login';
     return null;
   },
   routes: [
@@ -197,6 +201,8 @@ final GoRouter appRouter = GoRouter(
         itemId: state.pathParameters['itemId'] ?? '',
         custom: state.uri.queryParameters['custom'] == 'true',
         fallbackStem: state.uri.queryParameters['stem'] ?? '',
+        topicId: _intParam(state.uri.queryParameters['topic']),
+        title: state.uri.queryParameters['title'],
       ),
     ),
     GoRoute(
@@ -440,6 +446,11 @@ final GoRouter appRouter = GoRouter(
       path: '/settings/webview',
       parentNavigatorKey: rootNavigatorKey,
       builder: (_, __) => const WebViewSettingsPage(),
+    ),
+    GoRoute(
+      path: '/settings/proxy',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (_, __) => const ProxySettingsPage(),
     ),
     GoRoute(
       path: '/plugins',

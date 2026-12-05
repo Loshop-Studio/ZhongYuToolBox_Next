@@ -85,7 +85,7 @@ class VideoBoardBridge(private val channel: MethodChannel) {
                 "width" to width,
                 "height" to height,
                 "codec" to (retriever.extractMetadata(
-                    MediaMetadataRetriever.METADATA_KEY_VIDEO_CODEC,
+                    MediaMetadataRetriever.METADATA_KEY_MIMETYPE,
                 ) ?: ""),
                 "hasAudio" to hasAudio,
                 "rotated" to (rotation % 360 != 0),
@@ -254,3 +254,4 @@ class VideoBoardBridge(private val channel: MethodChannel) {
         return path
     }
 }
+

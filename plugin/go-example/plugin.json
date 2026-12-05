@@ -1,0 +1,11 @@
+{
+  "id": "com.example.go",
+  "name": "Go 插件示例",
+  "version": "1.0.0",
+  "author": "ZhongYuToolBox",
+  "description": "TbPlugin Go SDK 示例：可变组件树、事件、画板、视频、文件选择。",
+  "bin": {
+    "windows-amd64": "bin/windows-amd64/plugin.exe",
+    "arm64-v8a": "bin/arm64-v8a/plugin"
+  }
+}

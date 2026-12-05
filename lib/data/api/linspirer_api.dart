@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/crypto/linspirer_crypto.dart';
 import '../../core/network/api_exception.dart';
+import '../../core/network/api_proxy.dart';
 import '../models/linspirer.dart';
 
 /// 领创（Linspirer）接口，复刻旧项目 src/api/linspirer.ts
@@ -19,7 +20,8 @@ class LinspirerApi {
   static const String clientVersion = 'zhongyukejiao_hem_6.10.004.6';
   static const String fixedUuid = '40E06F51-30D0-D6AD-7F7D-008AD0ADC570';
 
-  static final Dio _dio = Dio(
+  // 属于业务接口，开通代理时跟随代理配置。
+  static final Dio _dio = ApiProxy.createDio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 20),
       receiveTimeout: const Duration(seconds: 40),

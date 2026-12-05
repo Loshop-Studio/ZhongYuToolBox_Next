@@ -1,7 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
-import '../../core/theme/app_theme.dart';
 import '../../data/models/note.dart';
 
 /// 一页笔记的展示数据
@@ -48,12 +47,13 @@ class ScreenshotNoteRenderer extends NoteBoardRenderer {
 
   @override
   Widget buildPage(BuildContext context, NotePageData page) {
+    final scheme = Theme.of(context).colorScheme;
     final url = page.screenshotUrl;
     if (url == null || url.isEmpty) {
-      return const Center(
+      return Center(
         child: Text(
           '该页没有可用截图',
-          style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+          style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
         ),
       );
     }
@@ -72,10 +72,10 @@ class ScreenshotNoteRenderer extends NoteBoardRenderer {
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
           ),
-          errorWidget: (_, __, ___) => const Center(
+          errorWidget: (_, __, ___) => Center(
             child: Text(
               '图片加载失败',
-              style: TextStyle(color: AppColors.textSecondary),
+              style: TextStyle(color: scheme.onSurfaceVariant),
             ),
           ),
         ),

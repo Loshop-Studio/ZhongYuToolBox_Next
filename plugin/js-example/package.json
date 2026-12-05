@@ -1,0 +1,46 @@
+{
+  "name": "zytb-plugin-demo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "中育工具箱 JS 插件示例（普通 npm 包）",
+  "main": "index.js",
+  "files": [
+    "index.js",
+    "manifest.json"
+  ],
+  "peerDependencies": {
+    "zytb-plugin": "*"
+  },
+  "zytb": {
+    "id": "com.example.node.demo",
+    "name": "JS 插件示例",
+    "apiVersion": 2,
+    "runtime": "node",
+    "bundle": "esbuild",
+    "entry": "index.js",
+    "permissions": ["http", "storage"],
+    "pages": [
+      {
+        "id": "home",
+        "title": "JS 插件示例",
+        "export": "Home"
+      },
+      {
+        "id": "showcase",
+        "title": "MD3 组件展示",
+        "entry": "showcase.js",
+        "export": "Showcase"
+      }
+    ],
+    "actions": [
+      {
+        "id": "open",
+        "posId": "Homepage:Menu",
+        "label": "JS 插件示例",
+        "icon": "code",
+        "pageId": "home",
+        "order": 10
+      }
+    ]
+  }
+}

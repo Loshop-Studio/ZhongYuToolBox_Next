@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/network/proxy_settings.dart';
 import '../../core/storage/image_cache_manager.dart';
 import '../../core/storage/local_store.dart';
 import '../../core/storage/session_manager.dart';
@@ -14,6 +15,7 @@ import '../../core/web/webview_prefs.dart';
 import '../../shared/widgets/common.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 
+import '../qa/board/board_studio_flag.dart';
 import '../qa/board/video/video_tools.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -126,53 +128,6 @@ class _SettingsPageState extends State<SettingsPage> {
       dialogTitle: '选择可执行文件',
     );
     return result?.files.singleOrNull?.path;
-  }
-
-  /// 查看随身答画板资源日志（每次加载/发送都会记录 ZIP 与快照地址）。
-  Future<void> _showBoardLog() async {
-    final directory = await LocalStore.instance.dataDirectoryPath();
-    final file = File('$directory${Platform.pathSeparator}qa-board.log');
-    if (!mounted) return;
-    if (!await file.exists()) {
-      if (!mounted) return;
-      showToast(context, '还没有画板日志：打开任意问答详情后会自动记录');
-      return;
-    }
-    var text = await file.readAsString();
-    if (text.length > 30000) {
-      text = '…（仅显示最近 30000 字符）\n${text.substring(text.length - 30000)}';
-    }
-    if (!mounted) return;
-    final cleared = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('画板日志'),
-        content: SizedBox(
-          width: 720,
-          height: 460,
-          child: SingleChildScrollView(
-            child: SelectableText(
-              text,
-              style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              await file.delete();
-              if (dialogContext.mounted) Navigator.pop(dialogContext, true);
-            },
-            child: const Text('清空'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('关闭'),
-          ),
-        ],
-      ),
-    );
-    if (cleared == true && mounted) showToast(context, '已清空画板日志');
   }
 
   Future<void> _chooseMistakeBookVersion() async {
@@ -393,6 +348,24 @@ class _SettingsPageState extends State<SettingsPage> {
                 },
               ),
               const Divider(),
+              ListenableBuilder(
+                listenable: ProxySettings.instance,
+                builder: (context, _) {
+                  final proxy = ProxySettings.instance;
+                  return ListTile(
+                    leading: const Icon(Icons.lan_outlined),
+                    title: const Text('代理设置'),
+                    subtitle: Text(
+                      proxy.summaryText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.push('/settings/proxy'),
+                  );
+                },
+              ),
+              const Divider(),
               ListTile(
                 leading: const Icon(Icons.menu_book_outlined),
                 title: const Text('错题本版本'),
@@ -406,22 +379,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _chooseMistakeBookVersion,
               ),
-              const Divider(),
-              ListTile(
-                leading: const Icon(Icons.extension_outlined),
-                title: const Text('插件'),
-                subtitle: const Text('导入、启用或卸载高权限插件'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push('/plugins'),
-              ),
-              const Divider(),
-              ListTile(
-                leading: const Icon(Icons.receipt_long_outlined),
-                title: const Text('画板日志'),
-                subtitle: const Text('随身答详情加载/发送时的画板 ZIP 与快照地址'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: _showBoardLog,
-              ),
+              if (boardStudioEntryEnabled) ...[
               const Divider(),
               ListTile(
                 leading: const Icon(Icons.movie_filter_outlined),
@@ -434,6 +392,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: Platform.isIOS || kIsWeb ? null : _editVideoTools,
               ),
+              ],
               const Divider(),
               ListTile(
                 leading: const Icon(Icons.delete_sweep_outlined),

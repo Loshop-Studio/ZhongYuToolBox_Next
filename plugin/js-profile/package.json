@@ -1,0 +1,40 @@
+{
+  "name": "zytb-plugin-profile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "个人信息插件（Node/JS 版，接口对齐 user_profile_api.dart）",
+  "main": "index.js",
+  "files": [
+    "index.js",
+    "manifest.json"
+  ],
+  "peerDependencies": {
+    "zytb-plugin": "*"
+  },
+  "zytb": {
+    "id": "com.example.node.profile",
+    "name": "个人信息",
+    "apiVersion": 2,
+    "runtime": "node",
+    "bundle": "esbuild",
+    "entry": "index.js",
+    "permissions": ["network", "account:read"],
+    "pages": [
+      {
+        "id": "profile",
+        "title": "个人信息",
+        "export": "Profile"
+      }
+    ],
+    "actions": [
+      {
+        "id": "open",
+        "posId": "Homepage:UserCard",
+        "label": "个人信息",
+        "icon": "person",
+        "pageId": "profile",
+        "order": 10
+      }
+    ]
+  }
+}

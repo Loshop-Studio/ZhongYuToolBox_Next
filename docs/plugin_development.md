@@ -1,5 +1,10 @@
 # 中育 Toolbox Flutter 插件开发指南
 
+> 本文描述的是**旧的 EVC 格式**：Dart 源码编译成字节码，由 `dart_eval` 解释执行。
+>
+> 新方案已决定**不再兼容 EVC**，插件改用 Node/JS（普通 npm 包 + 声明式 UI 树桥），
+> 详见 [plugin_node_bridge.md](plugin_node_bridge.md)。本文仅作为历史参考，新插件请不要再按这篇开发。
+
 [TOC]
 
 中育 Toolbox 插件是扩展名为 `.zytbplugin` 的 ZIP 包，运行时使用 `flutter_eval` / `dart_eval` 执行预先编译的 Dart 字节码，并把入口函数返回的 Flutter `Widget` 放入宿主的原生导航栈。

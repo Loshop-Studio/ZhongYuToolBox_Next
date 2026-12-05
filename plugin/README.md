@@ -1,24 +1,34 @@
-# 中育 Toolbox 插件 SDK
+# 中育 Toolbox 插件
 
-这里包含插件开发规范和一个可以直接复制的模板工程：
+新插件一律用 **Node/JS**：普通 npm 包 + 声明式 UI 树，宿主用内置 Node 运行，
+把节点树物化成 Flutter Widget。
 
-- [完整开发规范](../docs/plugin_development.md)
-- [模板工程](template/README.md)
-- [获取用户名示例插件](example/README.md)
+- [方案与协议](../docs/plugin_node_bridge.md)
+- [模板工程](template-node/)（esbuild 单文件）
+- [获取用户名示例](js-example/)
+- [个人信息示例](js-profile/)（含换头像 / 改姓名）
 
-最快开始方式：复制 `plugin/template` 到一个新的目录，修改 `pubspec.yaml`、`manifest.json` 和 `lib/main.dart`，然后运行：
+## 最快开始
 
 ```powershell
-.\build.ps1
+cp -r plugin/template-node plugin/my-plugin
+cd plugin/my-plugin
+npm install
+npm run build
+npm run pack
 ```
 
-生成的 `.zytbplugin` 位于模板工程的 `dist/`。在中育 Toolbox 中打开“设置 → 插件 → 导入”即可安装。
+生成的 `dist/<id>.zytbplugin` 在 App「设置 → 插件 → 导入」安装。
 
-宿主版本锁定：
+## 规则
 
-```text
-flutter_eval 0.8.2
-dart_eval 0.8.5
-```
+- `package.json` 的 `zytb` 字段是唯一事实来源（打包时生成 `manifest.json`）；
+- `runtime` 只支持 `node`；
+- 默认 `bundle: esbuild`，安装期不跑 npm；
+- 颜色/字号用语义 token（`primary`、`titleMedium`），跟随宿主主题；
+- 插件拥有 Node 的全部能力，只安装可信来源。
 
-插件拥有完整文件系统读写和任意 HTTP/HTTPS 网络访问权限，请勿加载不可信代码。
+## 历史
+
+`plugin/template`、`plugin/example`、`plugin/profile` 是旧的 EVC（dart_eval）
+版本，仅作迁移参考；新版本宿主**不再加载**这些包。

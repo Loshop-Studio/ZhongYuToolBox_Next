@@ -22,7 +22,15 @@ void main() {
   test('预设学校代码', () {
     expect(
       AppConfig.schoolPresets.map((e) => e.code).toList(),
-      ['sxz', 'sxzbh', 'bjsbsz', 'sxzxx', 'sxzsyxx'],
+      [
+        'sxz',
+        'sxzbh',
+        'bjbsz',
+        'sxzxx',
+        'sxzsyxx',
+        'nswgy',
+        'szgy',
+      ],
     );
   });
 }

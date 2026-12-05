@@ -1,6 +1,9 @@
+import 'dart:ffi' show Abi;
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
-/// Flutter/EVC 插件可挂载的宿主位置。
+/// 插件可挂载的宿主位置。
 abstract final class PluginPositions {
   static const String homepageMenu = 'Homepage:Menu';
   static const String homepageUserCard = 'Homepage:UserCard';
@@ -33,110 +36,196 @@ abstract final class PluginPositions {
   };
 }
 
+/// 当前平台的二进制 key（与 manifest 的 `bin` 对应）。
+String get currentPluginPlatform {
+  if (Platform.isAndroid) {
+    return switch (Abi.current()) {
+      Abi.androidArm64 => 'arm64-v8a',
+      Abi.androidArm => 'armeabi-v7a',
+      Abi.androidX64 => 'x86_64',
+      _ => 'arm64-v8a',
+    };
+  }
+  if (Platform.isWindows) {
+    return Abi.current() == Abi.windowsArm64
+        ? 'windows-arm64'
+        : 'windows-amd64';
+  }
+  if (Platform.isMacOS) {
+    return Abi.current() == Abi.macosArm64 ? 'macos-arm64' : 'macos-x64';
+  }
+  if (Platform.isLinux) return 'linux-x64';
+  return 'unknown';
+}
+
+/// `manifest.json`：只描述二进制，不再声明页面/按钮。
 class PluginManifest {
   const PluginManifest({
     required this.id,
     required this.name,
     required this.version,
-    required this.pages,
-    required this.actions,
-    this.bytecode = 'plugin.evc',
-    this.runtime = 'flutter',
-    this.entry = '',
+    required this.bin,
+    this.pages = const <PluginPageDefinition>[],
+    this.actions = const <PluginActionDefinition>[],
+    this.providers = const <PluginProviderDefinition>[],
+    this.injections = const <PluginInjectionDefinition>[],
+    this.permissions = const <String>[],
     this.description = '',
     this.author = '',
   });
 
+  static const String runtimeGo = 'go';
+
   final String id;
   final String name;
   final String version;
-
-  /// Renderer ABI. Only `flutter`/`evc` are supported; web pages are rejected.
-  final String runtime;
-  final String entry;
-  final String description;
-  final String author;
-  final String bytecode;
+  final String runtime = runtimeGo;
+  final Map<String, String> bin;
   final List<PluginPageDefinition> pages;
   final List<PluginActionDefinition> actions;
+  final List<PluginProviderDefinition> providers;
+  final List<PluginInjectionDefinition> injections;
+  final List<String> permissions;
+  final String description;
+  final String author;
+
+  String? get localBinaryRelative => bin[currentPluginPlatform];
 
   factory PluginManifest.fromJson(Map<String, dynamic> json) {
     final id = (json['id'] ?? '').toString().trim();
     final name = (json['name'] ?? '').toString().trim();
     final version = (json['version'] ?? '').toString().trim();
-    final declared = (json['runtime'] ?? '').toString().trim().toLowerCase();
-    if (declared == 'web' || declared == 'html' || declared == 'webview') {
-      throw const FormatException('不支持 WebView/HTML 插件，插件必须使用 Flutter/EVC');
+    final runtime = (json['runtime'] ?? '').toString().trim().toLowerCase();
+
+    if (runtime.isEmpty) {
+      if (json['bytecode'] != null) {
+        throw const FormatException('旧版 EVC 插件不再兼容，请使用 Go 重写');
+      }
+      throw const FormatException('manifest 缺少 runtime，必须为 go');
     }
-    if (declared.isNotEmpty && declared != 'flutter' && declared != 'evc') {
-      throw FormatException('不支持的插件 runtime：$declared');
+    if (runtime != runtimeGo) {
+      throw FormatException('不支持的插件 runtime：$runtime（只支持 go）');
     }
-    const runtime = 'flutter';
-    final bytecode = (json['bytecode'] ?? 'plugin.evc').toString().trim();
     if (!RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{1,79}$').hasMatch(id)) {
       throw const FormatException('插件 id 只能包含字母、数字、点、下划线和短横线（2-80 字符）');
     }
     if (name.isEmpty) throw const FormatException('插件 name 不能为空');
     if (version.isEmpty) throw const FormatException('插件 version 不能为空');
-    if (!_isSafeRelativePath(bytecode)) {
-      throw const FormatException('bytecode 必须是插件包内的相对路径');
-    }
 
-    final pagesRaw = json['pages'];
-    if (pagesRaw is! List || pagesRaw.isEmpty) {
-      throw const FormatException('插件至少需要注册一个 page');
+    final rawBin = json['bin'];
+    if (rawBin is! Map || rawBin.isEmpty) {
+      throw const FormatException('manifest 缺少 bin（平台 → 可执行文件）');
     }
-    final pages = pagesRaw
-        .whereType<Map>()
-        .map((e) => PluginPageDefinition.fromJson(Map<String, dynamic>.from(e)))
-        .toList(growable: false);
-    if (pages.length != pagesRaw.length) {
-      throw const FormatException('pages 中存在无效项');
-    }
-    final pageIds = <String>{};
-    for (final page in pages) {
-      if (!pageIds.add(page.id)) throw FormatException('page id 重复：${page.id}');
-    }
+    final bin = <String, String>{};
+    rawBin.forEach((key, value) {
+      final platform = key.toString().trim();
+      final path = value.toString().trim();
+      if (platform.isEmpty || path.isEmpty || !_isSafeRelativePath(path)) {
+        throw FormatException('非法 bin 项：$platform → $path');
+      }
+      bin[platform] = path;
+    });
 
-    final actionsRaw = json['actions'];
-    final actions = actionsRaw is List
-        ? actionsRaw
+    final pages = (json['pages'] is List)
+        ? (json['pages'] as List)
               .whereType<Map>()
               .map(
-                (e) => PluginActionDefinition.fromJson(
-                  Map<String, dynamic>.from(e),
+                (item) => PluginPageDefinition.fromJson(
+                  Map<String, dynamic>.from(item),
+                ),
+              )
+              .toList(growable: false)
+        : const <PluginPageDefinition>[];
+    final actions = (json['actions'] is List)
+        ? (json['actions'] as List)
+              .whereType<Map>()
+              .map(
+                (item) => PluginActionDefinition.fromJson(
+                  Map<String, dynamic>.from(item),
                 ),
               )
               .toList(growable: false)
         : const <PluginActionDefinition>[];
-    if (actionsRaw is List && actions.length != actionsRaw.length) {
-      throw const FormatException('actions 中存在无效项');
-    }
-    final actionIds = <String>{};
+
+    return PluginManifest(
+      id: id,
+      name: name,
+      version: version,
+      bin: bin,
+      pages: pages,
+      actions: actions,
+      permissions: (json['permissions'] is List)
+          ? (json['permissions'] as List).map((e) => e.toString()).toList()
+          : const <String>[],
+      description: (json['description'] ?? '').toString(),
+      author: (json['author'] ?? '').toString(),
+    );
+  }
+
+  PluginManifest withStatic(Map<String, dynamic> declared) {
+    final pages = (declared['pages'] is List)
+        ? (declared['pages'] as List)
+              .whereType<Map>()
+              .map(
+                (item) => PluginPageDefinition.fromJson(
+                  Map<String, dynamic>.from(item),
+                ),
+              )
+              .toList(growable: false)
+        : const <PluginPageDefinition>[];
+    final actions = (declared['actions'] is List)
+        ? (declared['actions'] as List)
+              .whereType<Map>()
+              .map(
+                (item) => PluginActionDefinition.fromJson(
+                  Map<String, dynamic>.from(item),
+                ),
+              )
+              .toList(growable: false)
+        : const <PluginActionDefinition>[];
+    final providers = (declared['providers'] is List)
+        ? (declared['providers'] as List)
+              .whereType<Map>()
+              .map(
+                (item) => PluginProviderDefinition.fromJson(
+                  Map<String, dynamic>.from(item),
+                ),
+              )
+              .toList(growable: false)
+        : const <PluginProviderDefinition>[];
+    final injections = (declared['injections'] is List)
+        ? (declared['injections'] as List)
+              .whereType<Map>()
+              .map(
+                (item) => PluginInjectionDefinition.fromJson(
+                  Map<String, dynamic>.from(item),
+                ),
+              )
+              .toList(growable: false)
+        : const <PluginInjectionDefinition>[];
+    final permissions = (declared['permissions'] is List)
+        ? (declared['permissions'] as List).map((e) => e.toString()).toList()
+        : const <String>[];
     for (final action in actions) {
-      if (!actionIds.add(action.id)) {
-        throw FormatException('action id 重复：${action.id}');
-      }
       if (!PluginPositions.all.contains(action.posId)) {
         throw FormatException('未知 posId：${action.posId}');
       }
-      if (!pageIds.contains(action.pageId)) {
-        throw FormatException(
-          'action ${action.id} 指向不存在的 page：${action.pageId}',
-        );
+      if (!pages.any((page) => page.id == action.pageId)) {
+        throw FormatException('action ${action.id} 指向不存在的 page');
       }
     }
     return PluginManifest(
       id: id,
       name: name,
       version: version,
-      runtime: runtime,
-      entry: '',
-      bytecode: bytecode,
+      bin: bin,
       pages: pages,
       actions: actions,
-      description: (json['description'] ?? '').toString(),
-      author: (json['author'] ?? '').toString(),
+      providers: providers,
+      injections: injections,
+      permissions: permissions,
+      description: description,
+      author: author,
     );
   }
 
@@ -151,36 +240,21 @@ class PluginManifest {
 }
 
 class PluginPageDefinition {
-  const PluginPageDefinition({
-    required this.id,
-    required this.title,
-    required this.library,
-    required this.function,
-  });
+  const PluginPageDefinition({required this.id, required this.title});
 
   final String id;
   final String title;
-  final String library;
-  final String function;
 
   factory PluginPageDefinition.fromJson(Map<String, dynamic> json) {
     final id = (json['id'] ?? '').toString().trim();
     final title = (json['title'] ?? '').toString().trim();
-    final library = (json['library'] ?? '').toString().trim();
-    final function = (json['function'] ?? '').toString().trim();
     if (!RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$').hasMatch(id)) {
       throw FormatException('无效 page id：$id');
     }
-    if (library.isEmpty || function.isEmpty) {
-      throw FormatException('page $id 缺少 library/function');
-    }
-    return PluginPageDefinition(
-      id: id,
-      title: title.isEmpty ? id : title,
-      library: library,
-      function: function,
-    );
+    return PluginPageDefinition(id: id, title: title.isEmpty ? id : title);
   }
+
+  Map<String, Object?> toJson() => <String, Object?>{'id': id, 'title': title};
 }
 
 class PluginActionDefinition {
@@ -220,6 +294,72 @@ class PluginActionDefinition {
       replacesNative: json['replacesNative'] == true,
     );
   }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'id': id,
+    'posId': posId,
+    'label': label,
+    'icon': icon,
+    'pageId': pageId,
+    'order': order,
+    if (replacesNative) 'replacesNative': true,
+  };
+}
+
+class PluginProviderDefinition {
+  const PluginProviderDefinition({required this.id, required this.name});
+
+  final String id;
+  final String name;
+
+  factory PluginProviderDefinition.fromJson(Map<String, dynamic> json) {
+    final id = (json['id'] ?? '').toString().trim();
+    if (id.isEmpty) throw const FormatException('provider 缺少 id');
+    return PluginProviderDefinition(
+      id: id,
+      name: (json['name'] ?? id).toString(),
+    );
+  }
+}
+
+class PluginInjectionDefinition {
+  const PluginInjectionDefinition({
+    required this.id,
+    required this.anchor,
+    required this.pageId,
+    this.route = '',
+  });
+
+  final String id;
+  final String anchor;
+  final String pageId;
+  final String route;
+
+  factory PluginInjectionDefinition.fromJson(Map<String, dynamic> json) {
+    final id = (json['id'] ?? '').toString().trim();
+    final pageId = (json['pageId'] ?? '').toString().trim();
+    if (id.isEmpty || pageId.isEmpty) {
+      throw const FormatException('injection 缺少 id/pageId');
+    }
+    return PluginInjectionDefinition(
+      id: id,
+      anchor: (json['anchor'] ?? 'top').toString(),
+      pageId: pageId,
+      route: (json['route'] ?? '').toString(),
+    );
+  }
+}
+
+class RegisteredPluginProvider {
+  const RegisteredPluginProvider({
+    required this.plugin,
+    required this.provider,
+  });
+
+  final InstalledPlugin plugin;
+  final PluginProviderDefinition provider;
+
+  String get value => '${plugin.manifest.id}:${provider.id}';
 }
 
 class InstalledPlugin {
@@ -233,14 +373,18 @@ class InstalledPlugin {
   final String directoryPath;
   final bool enabled;
 
-  bool get isFlutter => true;
-  bool get isWeb => false;
-  bool get isLegacy => false;
-
-  String get bytecodePath {
+  String? get binaryPath {
+    final relative = manifest.localBinaryRelative;
+    if (relative == null) return null;
     final separator = directoryPath.contains('\\') ? '\\' : '/';
-    final relative = manifest.bytecode.replaceAll(RegExp(r'[\\/]+'), separator);
-    return '$directoryPath$separator$relative';
+    return '$directoryPath$separator'
+        '${relative.replaceAll(RegExp(r'[\\/]+'), separator)}';
+  }
+
+  /// 原始 .zytbplugin 包，Android 上交给 PluginHost 解压执行。
+  String get packagePath {
+    final separator = directoryPath.contains('\\') ? '\\' : '/';
+    return '$directoryPath${separator}package.zytbplugin';
   }
 
   InstalledPlugin copyWith({bool? enabled}) => InstalledPlugin(

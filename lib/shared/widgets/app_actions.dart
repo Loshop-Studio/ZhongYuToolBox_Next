@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../core/responsive/breakpoints.dart';
-import '../../core/theme/app_theme.dart';
 
 /// 一个操作项（移动端底部抽屉 / 桌面端 MD3 菜单共用）
 class AppAction {
@@ -50,6 +49,8 @@ Future<String?> _showMenu(
   final point = anchor ?? Offset(size.width / 2, size.height / 2);
   final dx = point.dx.clamp(0.0, size.width);
   final dy = point.dy.clamp(0.0, size.height);
+  // 危险项跟随 MD 动态配色里的 error 角色。
+  final error = Theme.of(context).colorScheme.error;
 
   final result = await showMenu<String>(
     context: context,
@@ -65,7 +66,7 @@ Future<String?> _showMenu(
                 Icon(
                   action.icon,
                   size: 18,
-                  color: action.danger ? AppColors.danger : null,
+                  color: action.danger ? error : null,
                 ),
                 const SizedBox(width: 10),
               ],
@@ -76,9 +77,7 @@ Future<String?> _showMenu(
                   children: [
                     Text(
                       action.label,
-                      style: action.danger
-                          ? const TextStyle(color: AppColors.danger)
-                          : null,
+                      style: action.danger ? TextStyle(color: error) : null,
                     ),
                     if (action.subtitle != null)
                       Text(
@@ -116,12 +115,14 @@ Future<String?> _showSheet(
                   ? null
                   : Icon(
                       action.icon,
-                      color: action.danger ? AppColors.danger : null,
+                      color: action.danger
+                          ? Theme.of(ctx).colorScheme.error
+                          : null,
                     ),
               title: Text(
                 action.label,
                 style: action.danger
-                    ? const TextStyle(color: AppColors.danger)
+                    ? TextStyle(color: Theme.of(ctx).colorScheme.error)
                     : null,
               ),
               subtitle: action.subtitle == null

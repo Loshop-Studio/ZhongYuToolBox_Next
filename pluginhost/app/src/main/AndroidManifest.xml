@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <!-- 只有和主 App 同签名的应用才能绑定插件主机。 -->
+    <permission
+        android:name="cn.com.loshop.zhongyu_toolbox.pluginhost.permission.BIND_HOST"
+        android:protectionLevel="signature" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_pluginhost"
+        android:label="@string/app_name"
+        android:theme="@android:style/Theme.Material.Light">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".PluginHostService"
+            android:exported="true"
+            android:permission="cn.com.loshop.zhongyu_toolbox.pluginhost.permission.BIND_HOST">
+            <intent-filter>
+                <action android:name="cn.com.loshop.zhongyu_toolbox.pluginhost.PluginHostService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

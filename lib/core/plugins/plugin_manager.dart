@@ -6,9 +6,12 @@ import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
 
 import '../storage/app_file_store.dart';
+import 'plugin_feature.dart';
 import 'plugin_models.dart';
 import 'plugin_source_models.dart';
 import 'plugin_source_service.dart';
+import 'runtime/plugin_session.dart';
+import 'runtime/plugin_session_registry.dart';
 
 class PluginManager extends ChangeNotifier {
   PluginManager._();
@@ -598,6 +601,12 @@ class PluginManager extends ChangeNotifier {
   }
 
   Future<void> reload() async {
+    if (!PluginFeature.enabled) {
+      _plugins.clear();
+      _clearDynamicCache();
+      notifyListeners();
+      return;
+    }
     final root = await _rootDirectory();
     final loaded = <InstalledPlugin>[];
     await for (final entity in root.list(followLinks: false)) {
@@ -609,9 +618,18 @@ class PluginManager extends ChangeNotifier {
       try {
         final decoded = jsonDecode(await manifestFile.readAsString());
         if (decoded is! Map) continue;
+        final staticFile = File(
+          '${entity.path}${Platform.pathSeparator}static.json',
+        );
+        if (!await staticFile.exists()) {
+          debugPrint('[PluginManager] 忽略缺少 static.json 的插件 ${entity.path}');
+          continue;
+        }
+        final declared = jsonDecode(await staticFile.readAsString());
+        if (declared is! Map) continue;
         final manifest = PluginManifest.fromJson(
           Map<String, dynamic>.from(decoded),
-        );
+        ).withStatic(Map<String, dynamic>.from(declared));
         final plugin = InstalledPlugin(
           manifest: manifest,
           directoryPath: entity.path,
@@ -626,10 +644,45 @@ class PluginManager extends ChangeNotifier {
     _plugins
       ..clear()
       ..addAll(loaded);
+    _clearDynamicCache();
     notifyListeners();
+    unawaited(prefetchDynamic());
+  }
+
+  List<RegisteredPluginProvider> get authProviders {
+    if (!PluginFeature.enabled) return const <RegisteredPluginProvider>[];
+    final result = <RegisteredPluginProvider>[];
+    for (final plugin in _plugins) {
+      if (!plugin.enabled) continue;
+      for (final provider in plugin.manifest.providers) {
+        result.add(
+          RegisteredPluginProvider(plugin: plugin, provider: provider),
+        );
+      }
+    }
+    return result;
+  }
+
+  /// 向插件的“登录提供方”要 token / apiHost。
+  Future<Map<String, Object?>> requestAuth(
+    RegisteredPluginProvider registration,
+    Map<String, Object?> input,
+  ) async {
+    final binary = registration.plugin.binaryPath;
+    if (binary == null) throw StateError('插件没有当前平台二进制');
+    final session = await PluginSessionRegistry.instance.acquire(
+      pluginId: registration.plugin.manifest.id,
+      binaryPath: binary,
+      packagePath: registration.plugin.packagePath,
+      host: JsPluginHostInfo(pluginId: registration.plugin.manifest.id),
+      dataDirectory:
+          '${registration.plugin.directoryPath}${Platform.pathSeparator}.zytb-data',
+    );
+    return session.auth(provider: registration.provider.id, account: input);
   }
 
   List<RegisteredPluginAction> actionsFor(String posId) {
+    if (!PluginFeature.enabled) return const <RegisteredPluginAction>[];
     final actions = <RegisteredPluginAction>[];
     for (final plugin in _plugins) {
       if (!plugin.enabled) continue;
@@ -639,12 +692,99 @@ class PluginManager extends ChangeNotifier {
         }
       }
     }
+    actions.addAll(_dynamicByPos[posId] ?? const <RegisteredPluginAction>[]);
+    final seen = <String>{};
+    actions.retainWhere((action) => seen.add(action.value));
     actions.sort((a, b) {
       final byOrder = a.action.order.compareTo(b.action.order);
       if (byOrder != 0) return byOrder;
       return a.action.label.compareTo(b.action.label);
     });
     return actions;
+  }
+
+  final Map<String, List<RegisteredPluginAction>> _dynamicCache =
+      <String, List<RegisteredPluginAction>>{};
+  final Map<String, List<RegisteredPluginAction>> _dynamicByPos =
+      <String, List<RegisteredPluginAction>>{};
+
+  /// 启动/安装后预取 dynamic 注册（空上下文），让菜单能直接出现。
+  Future<void> prefetchDynamic() async {
+    if (!PluginFeature.enabled) return;
+    for (final posId in PluginPositions.all) {
+      _dynamicByPos[posId] = await dynamicActionsFor(
+        posId,
+        const <String, Object?>{},
+      );
+    }
+    notifyListeners();
+  }
+
+  /// 触发条件时询问插件（`--query`），返回动态注册的入口。
+  ///
+  /// 默认策略：同一插件同一位置只查询一次，结果缓存到 reload/安装/卸载。
+  Future<List<RegisteredPluginAction>> dynamicActionsFor(
+    String posId,
+    Map<String, Object?> context,
+  ) async {
+    if (!PluginFeature.enabled) return const <RegisteredPluginAction>[];
+    final result = <RegisteredPluginAction>[];
+    for (final plugin in _plugins) {
+      if (!plugin.enabled) continue;
+      final binary = plugin.binaryPath;
+      if (binary == null) continue;
+      final key = '${plugin.manifest.id}|$posId';
+      final cached = _dynamicCache[key];
+      if (cached != null) {
+        result.addAll(cached);
+        continue;
+      }
+      final entries = <RegisteredPluginAction>[];
+      try {
+        final session = await PluginSessionRegistry.instance.acquire(
+          pluginId: plugin.manifest.id,
+          binaryPath: binary,
+          packagePath: plugin.packagePath,
+          host: JsPluginHostInfo(pluginId: plugin.manifest.id),
+          dataDirectory:
+              '${plugin.directoryPath}${Platform.pathSeparator}.zytb-data',
+        );
+        final rawEntries = await session.query(
+          position: posId,
+          context: context,
+        );
+        for (final item in rawEntries) {
+          final pageId = (item['pageId'] ?? '').toString();
+          if (pageId.isEmpty) continue;
+          if (!plugin.manifest.pages.any((page) => page.id == pageId)) {
+            continue;
+          }
+          entries.add(
+            RegisteredPluginAction(
+              plugin: plugin,
+              action: PluginActionDefinition(
+                id: (item['id'] ?? 'dynamic').toString(),
+                posId: posId,
+                label: (item['label'] ?? '插件').toString(),
+                pageId: pageId,
+                icon: (item['icon'] ?? 'extension').toString(),
+                order: (item['order'] as num?)?.toInt() ?? 0,
+              ),
+            ),
+          );
+        }
+      } catch (_) {
+        // 查询失败视为没有动态入口。
+      }
+      _dynamicCache[key] = entries;
+      result.addAll(entries);
+    }
+    return result;
+  }
+
+  void _clearDynamicCache() {
+    _dynamicCache.clear();
+    _dynamicByPos.clear();
   }
 
   InstalledPlugin? findPlugin(String pluginId) {
@@ -672,17 +812,25 @@ class PluginManager extends ChangeNotifier {
     final manifest = PluginManifest.fromJson(
       Map<String, dynamic>.from(decoded),
     );
-    final bytecode = _normalized(manifest.bytecode);
+    final binary = manifest.localBinaryRelative;
+    if (binary == null) {
+      throw FormatException('插件包不包含当前平台（$currentPluginPlatform）的二进制');
+    }
+    final normalized = _normalized(binary);
     if (!archive.files.any(
-      (file) => file.isFile && _normalized(file.name) == bytecode,
+      (file) => file.isFile && _normalized(file.name) == normalized,
     )) {
-      throw FormatException('插件包缺少字节码文件：${manifest.bytecode}');
+      throw FormatException('插件包缺少二进制：$binary');
     }
     return manifest;
   }
 
   Future<void> installPackage(Uint8List bytes, {String? sourceUrl}) async {
+    if (!PluginFeature.enabled) {
+      throw StateError('插件功能暂未开放');
+    }
     final manifest = inspectPackage(bytes);
+    await PluginSessionRegistry.instance.evict(manifest.id);
     final pluginKey = manifest.id.toLowerCase();
     if (!_installingIds.add(pluginKey)) {
       throw StateError('插件 ${manifest.name} 正在安装或更新');
@@ -732,6 +880,12 @@ class PluginManager extends ChangeNotifier {
           await Directory(outputPath).create(recursive: true);
         }
       }
+      await _declareAndWrite(staging, manifest);
+      await File(
+        '${staging.path}${Platform.pathSeparator}package.zytbplugin',
+      ).writeAsBytes(bytes, flush: true);
+      // 更新时保留插件私有数据。
+      await _preservePluginData(target, staging);
       if (await target.exists()) {
         await target.rename(backup.path);
         movedOld = true;
@@ -799,6 +953,7 @@ class PluginManager extends ChangeNotifier {
   }
 
   Future<void> remove(String pluginId) async {
+    await PluginSessionRegistry.instance.evict(pluginId);
     final plugin = _plugins.where((e) => e.manifest.id == pluginId).firstOrNull;
     if (plugin == null) return;
     final target = Directory(plugin.directoryPath);
@@ -836,8 +991,82 @@ class PluginManager extends ChangeNotifier {
     }
   }
 
-  Future<bool> _hasRequiredFiles(InstalledPlugin plugin) {
-    return File(plugin.bytecodePath).exists();
+  /// 更新插件时保留它自己的数据目录，避免升级丢本地状态。
+  Future<void> _preservePluginData(
+    Directory installed,
+    Directory staging,
+  ) async {
+    final source = Directory(
+      '${installed.path}${Platform.pathSeparator}.zytb-data',
+    );
+    if (!await source.exists()) return;
+    final target = Directory(
+      '${staging.path}${Platform.pathSeparator}.zytb-data',
+    );
+    if (await target.exists()) await target.delete(recursive: true);
+    await _copyDirectory(source, target);
+  }
+
+  Future<bool> _hasRequiredFiles(InstalledPlugin plugin) async {
+    final binary = plugin.binaryPath;
+    if (binary == null || !await File(binary).exists()) return false;
+    return File(
+      '${plugin.directoryPath}${Platform.pathSeparator}static.json',
+    ).exists();
+  }
+
+  /// 安装期执行 `plugin --declare`，把页面/按钮/权限写入 static.json。
+  ///
+  /// Android 上 Dart 不能直接执行插件二进制（由 pluginhost 负责），
+  /// 所以 Android 包必须在发布时自带 static.json。
+  Future<void> _declareAndWrite(
+    Directory staging,
+    PluginManifest manifest,
+  ) async {
+    final relative = manifest.localBinaryRelative;
+    if (relative == null) {
+      throw FormatException('插件包不包含 ${currentPluginPlatform} 的二进制');
+    }
+    final binary = File(
+      '${staging.path}${Platform.pathSeparator}'
+      '${relative.replaceAll(RegExp(r'[\\/]+'), Platform.pathSeparator)}',
+    );
+    if (!await binary.exists()) {
+      throw FormatException('缺少插件二进制：$relative');
+    }
+
+    final staticFile = File(
+      '${staging.path}${Platform.pathSeparator}static.json',
+    );
+    if (Platform.isAndroid) {
+      if (!await staticFile.exists()) {
+        throw const FormatException(
+          'Android 插件包必须自带 static.json（在桌面端执行 --declare 生成）',
+        );
+      }
+      final decoded = jsonDecode(await staticFile.readAsString());
+      if (decoded is Map) {
+        manifest.withStatic(Map<String, dynamic>.from(decoded));
+      }
+      return;
+    }
+
+    if (!Platform.isWindows) {
+      await Process.run('chmod', <String>['+x', binary.path]);
+    }
+    final session = await PluginSession.connect(
+      pluginId: manifest.id,
+      binaryPath: binary.path,
+      host: JsPluginHostInfo(pluginId: manifest.id),
+      dataDirectory: '${staging.path}${Platform.pathSeparator}.zytb-data',
+    );
+    try {
+      final declared = await session.declare();
+      manifest.withStatic(declared);
+      await staticFile.writeAsString(jsonEncode(declared), flush: true);
+    } finally {
+      await session.dispose();
+    }
   }
 
   static String _normalized(String path) =>

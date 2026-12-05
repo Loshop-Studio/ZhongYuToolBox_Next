@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>TbPlugin 开发文档</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm 16mm 14mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    font-size: 10.5pt; line-height: 1.65; color: #1b1f2a;
+    margin: 0;
+  }
+  h1 { font-size: 26pt; margin: 0 0 4mm; color: #3346b8; letter-spacing: -0.3pt; }
+  h2 {
+    font-size: 16pt; margin: 9mm 0 3mm; padding-bottom: 1.5mm;
+    border-bottom: 1.2pt solid #d9def0; color: #2b3a8f;
+    page-break-after: avoid;
+  }
+  h3 { font-size: 12.5pt; margin: 5mm 0 2mm; color: #3a4a9e; page-break-after: avoid; }
+  p { margin: 0 0 2.4mm; }
+  ul, ol { margin: 0 0 2.6mm 5mm; padding: 0; }
+  li { margin: 0 0 1.2mm; }
+  code {
+    font-family: Consolas, "Courier New", monospace;
+    background: #f1f3fa; color: #27306b;
+    padding: 0.3mm 1.2mm; border-radius: 1.5mm; font-size: 9.2pt;
+  }
+  pre {
+    font-family: Consolas, "Courier New", monospace;
+    background: #10162b; color: #e6e9f6;
+    padding: 3mm 3.5mm; border-radius: 2.5mm;
+    font-size: 8.6pt; line-height: 1.5;
+    white-space: pre-wrap; word-break: break-word;
+    margin: 1.5mm 0 3.5mm;
+    page-break-inside: avoid;
+  }
+  pre .c { color: #7f8bb5; }
+  .meta { color: #5b6472; font-size: 9.5pt; margin-bottom: 7mm; }
+  .tag {
+    display: inline-block; background: #eef1ff; color: #3346b8;
+    border-radius: 3mm; padding: 0.8mm 2.6mm; font-size: 8.5pt;
+    margin: 0 1.5mm 1.5mm 0;
+  }
+  table {
+    width: 100%; border-collapse: collapse; margin: 2mm 0 4mm;
+    font-size: 9.2pt; page-break-inside: avoid;
+  }
+  th, td { border: 0.6pt solid #d9def0; padding: 1.6mm 2mm; text-align: left; vertical-align: top; }
+  th { background: #f3f5fc; color: #2b3a8f; }
+  .note {
+    background: #fff8e8; border-left: 3pt solid #e0a100;
+    padding: 2.5mm 3mm; margin: 2mm 0 4mm; border-radius: 1.5mm;
+    font-size: 9.5pt;
+  }
+  .warn {
+    background: #fff0f0; border-left: 3pt solid #d33;
+    padding: 2.5mm 3mm; margin: 2mm 0 4mm; border-radius: 1.5mm;
+    font-size: 9.5pt;
+  }
+  .cover {
+    height: 245mm; display: flex; flex-direction: column; justify-content: center;
+    page-break-after: always;
+  }
+  .cover .kicker { color: #4f6bed; font-weight: bold; letter-spacing: 1pt; font-size: 10pt; }
+  .cover h1 { font-size: 34pt; margin-top: 3mm; }
+  .cover .sub { font-size: 13pt; color: #5b6472; margin-top: 2mm; }
+  .cover .line { height: 1.2pt; background: #4f6bed; width: 40mm; margin: 8mm 0; }
+  .cover .info { font-size: 10pt; color: #5b6472; line-height: 1.9; }
+  .toc { page-break-after: always; }
+  .toc div { padding: 1.2mm 0; border-bottom: 0.5pt dashed #e3e7f0; font-size: 10pt; }
+  .toc .s { padding-left: 8mm; color: #5b6472; font-size: 9.3pt; }
+  .pagebreak { page-break-before: always; }
+  .grid { display: flex; gap: 3mm; }
+  .grid > div { flex: 1; }
+  .kbd { font-family: Consolas; background: #eef1ff; padding: 0.4mm 1.6mm; border-radius: 1.2mm; }
+</style>
+</head>
+<body>
+
+<section class="cover">
+  <div class="kicker">ZHONGYU TOOLBOX · PLUGIN PLATFORM</div>
+  <h1>TbPlugin<br>开发文档</h1>
+  <div class="sub">Go 可执行插件 · 可变组件树 · 全量 Flutter 映射</div>
+  <div class="line"></div>
+  <div class="info">
+    版本 1.0 · 2026-12<br>
+    适用：Windows / Android<br>
+    协议：TbPlugin API v2（NDJSON over stdio / socket）
+  </div>
+</section>
+
+<section class="toc">
+  <h2 style="margin-top:0">目录</h2>
+  <div>1. 平台概览与架构</div>
+  <div>2. 快速开始：5 分钟写出第一个插件</div>
+  <div>3. 插件包与 manifest</div>
+  <div>4. 注册：static / dynamic / 注入</div>
+  <div>5. Go SDK：App 与生命周期</div>
+  <div>6. 可变组件树与 patch</div>
+  <div>7. UI 组件与事件</div>
+  <div>8. 状态、事件、命令</div>
+  <div>9. 宿主能力：HTTP / 导航 / 文件</div>
+  <div>10. 复合组件：画板 / 视频 / PDF / PPTX / WebView / 笔记</div>
+  <div>11. 登录提供方</div>
+  <div>12. 协议 v2</div>
+  <div>13. 宿主 Dart API</div>
+  <div>14. Android 插件主机与安装</div>
+  <div>15. Schema 生成器与 Dart 工厂</div>
+  <div>16. 调试、测试与故障排查</div>
+  <div>17. 完整示例与 API 速查</div>
+</section>
+
+<h2>1. 平台概览与架构</h2>
+<p>TbPlugin 把插件定义为一个<strong>普通的 Go 可执行文件</strong>。插件进程通过 stdio（Windows）或 loopback socket（Android）与宿主交换一行一条的 JSON（NDJSON）。插件在进程内建立一棵<strong>可变的组件树</strong>，修改节点属性即可让宿主增量更新页面，而不是每次全量重渲染。</p>
+
+<h3>1.1 三层结构</h3>
+<pre>┌──────────────── Flutter 主 App ────────────────┐
+│  PluginManager / PluginSession / NodeStore      │
+│  TbPluginPage · Widget Factory · 账号/文件/导航  │
+└───────────────▲────────────────────────────────┘
+                │ AIDL + loopback TCP（Android）
+                │ 直接 Process + stdio（Windows）
+┌───────────────┴──── PluginHost APK ────────────┐
+│  解压 zip → chmod → 起进程 → 字节原样转发        │
+└───────────────▲────────────────────────────────┘
+                │ stdio NDJSON
+┌───────────────┴──── Go 插件进程 ───────────────┐
+│  TbPlugin SDK：App / Node / UI / Files / Auth   │
+└────────────────────────────────────────────────┘</pre>
+
+<h3>1.2 能力一览</h3>
+<table>
+<tr><th>能力</th><th>说明</th></tr>
+<tr><td>可变组件树</td><td>稳定 node id，<code>Set/Add/Remove</code> 产生增量 patch</td></tr>
+<tr><td>MD3/布局组件</td><td>Scaffold/AppBar/Column/Row/List/输入/按钮/进度等</td></tr>
+<tr><td>复合组件</td><td>画板、视频、PDF、PPTX、WebView、云笔记</td></tr>
+<tr><td>注册</td><td>static（安装时写入 static.json）+ dynamic（触发时询问）</td></tr>
+<tr><td>宿主能力</td><td>HTTP、Toast、导航、命令、文件选择、事件总线</td></tr>
+<tr><td>登录提供方</td><td>插件注册账号提供方，宿主按需取 token/apiHost</td></tr>
+<tr><td>文件桥</td><td>content:// 由宿主解析，插件拿 FileRef 或落地路径</td></tr>
+</table>
+
+<h2 class="pagebreak">2. 快速开始：5 分钟写出第一个插件</h2>
+
+<h3>2.1 创建模块</h3>
+<pre>mkdir myplugin &amp;&amp; cd myplugin
+go mod init myplugin
+
+<span class="c"># go.mod 引入 SDK（本地开发用 replace）</span>
+require zytb/tb v0.0.0
+replace zytb/tb =&gt; ../ZhongYuToolBox_Next/sdk/go/tb</pre>
+
+<h3>2.2 main.go</h3>
+<pre>package main
+
+import (
+    "fmt"
+    tb "zytb/tb"
+    "zytb/tb/ui"
+)
+
+func main() {
+    tb.Run(tb.App{
+        Static: func(r *tb.Registry) {
+            r.Page("home", "我的插件", "code", Home)
+            r.Action("open", "Homepage:Menu", "我的插件", "code", "home")
+            r.Permissions("http")
+        },
+    })
+}
+
+func Home(ctx *tb.Ctx) *tb.Node {
+    count := ctx.State("count")
+    if count.Get() == nil { count.Set(0) }
+
+    label := ui.Text(fmt.Sprintf("点击 %d 次", count.Int()))
+    button := ui.FilledButton("加一", func(c *tb.Ctx) {
+        next := count.Int() + 1
+        count.Set(next)
+        label.SetText(fmt.Sprintf("点击 %d 次", next))
+    })
+
+    return ui.Scaffold("我的插件", ui.Column(ui.P{"padding": 16, "gap": 12},
+        label,
+        button,
+    ))
+}</pre>
+
+<h3>2.3 打包</h3>
+<pre># plugin.json
+{
+  "id": "com.demo.myplugin",
+  "name": "我的插件",
+  "version": "1.0.0",
+  "bin": { "windows-amd64": "bin/windows-amd64/plugin.exe" }
+}
+
+# 构建 + 打包
+.\tool\build_go_plugin.ps1 -Dir myplugin</pre>
+<p>生成 <code>dist/&lt;id&gt;.zytbplugin</code>。在 App「插件 → 从文件导入」安装，或调用 MCP <code>tb_plugin_install</code>。</p>
+
+<h2>3. 插件包与 manifest</h2>
+<p>插件包本质是一个 zip，根目录必须包含 <code>manifest.json</code>，并按平台放二进制：</p>
+<pre>myplugin.zytbplugin
+├── manifest.json
+├── static.json          # 安装时 --declare 生成（Android 需自带）
+└── bin/
+    ├── windows-amd64/plugin.exe
+    └── arm64-v8a/plugin</pre>
+
+<h3>3.1 manifest.json</h3>
+<pre>{
+  "id": "com.demo.myplugin",
+  "name": "我的插件",
+  "version": "1.0.0",
+  "runtime": "go",
+  "author": "you",
+  "description": "示例",
+  "bin": {
+    "windows-amd64": "bin/windows-amd64/plugin.exe",
+    "arm64-v8a": "bin/arm64-v8a/plugin"
+  }
+}</pre>
+
+<div class="note">manifest <strong>不再声明 pages/actions</strong>。页面和按钮写在 Go 的 <code>Static</code> 回调里，安装时执行 <code>--declare</code> 写入 <code>static.json</code>。</div>
+
+<h3>3.2 平台 key</h3>
+<table>
+<tr><th>平台</th><th>key</th></tr>
+<tr><td>Windows x64</td><td><code>windows-amd64</code></td></tr>
+<tr><td>Android arm64</td><td><code>arm64-v8a</code></td></tr>
+<tr><td>Android armv7</td><td><code>armeabi-v7a</code></td></tr>
+<tr><td>Android x86_64</td><td><code>x86_64</code></td></tr>
+<tr><td>macOS arm64</td><td><code>macos-arm64</code></td></tr>
+</table>
+
+<h2 class="pagebreak">4. 注册：static / dynamic / 注入</h2>
+
+<h3>4.1 static：安装时声明</h3>
+<pre>Static: func(r *tb.Registry) {
+    r.Page("home", "首页", "home", Home)
+    r.Page("about", "关于", "info", About)
+
+    r.Action("open", "Homepage:Menu", "打开示例", "code", "home")
+    r.Action("note", "Note:Detail", "笔记工具", "build", "home")
+
+    r.Provider("demo", "演示账号")
+    r.Permissions("http", "files.read", "storage")
+}</pre>
+<p>安装时宿主执行 <code>plugin --declare</code>，把输出写进 <code>static.json</code>，并据此生成页面、菜单、账号提供方。</p>
+
+<h3>4.2 dynamic：触发时询问</h3>
+<pre>Dynamic: func(q *tb.Query) []tb.Entry {
+    if q.Position == "Note:Detail" {
+        return []tb.Entry{{
+            ID: "export", Kind: "action",
+            Label: "导出", Icon: "download",
+            PageID: "home",
+        }}
+    }
+    return nil
+}</pre>
+<p>宿主启动后会按位置预取一次（空上下文），结果合并进插件菜单；页面打开时也可以走会话 <code>registry.query</code>。</p>
+
+<h3>4.3 权限（已取消）</h3>
+<p>插件是高度可信的原生 Go 程序，宿主<strong>不再做权限声明与拦截</strong>。
+<code>Registry.Permissions</code> 保留为空实现，旧的 permissions 字段会被忽略。
+插件可以直接使用 <code>net/http</code> 等标准库联网、读写本地文件。</p>
+
+<h2>5. Go SDK：App 与生命周期</h2>
+<table>
+<tr><th>字段</th><th>说明</th></tr>
+<tr><td><code>Static func(*Registry)</code></td><td>页面/入口/提供方/注入；每次启动也会执行</td></tr>
+<tr><td><code>Dynamic func(*Query) []Entry</code></td><td>动态注册</td></tr>
+<tr><td><code>Auth func(provider string, account map[string]any) (map[string]any, error)</code></td><td>登录提供方</td></tr>
+<tr><td><code>OnStart / OnStop func(*Ctx)</code></td><td>会话生命周期</td></tr>
+</table>
+<pre>tb.Run(tb.App{
+    Static: ...,
+    Dynamic: ...,
+    Auth: ...,
+    OnStart: func(c *tb.Ctx) { c.Toast("插件已启动") },
+})</pre>
+<p><code>Run</code> 不再解析任何命令行参数。进程启动后等待宿主的第一条 <code>init</code> 消息，之后在同一进程里通过 JSON 处理 <code>declare</code>、<code>open</code>、<code>event</code>、<code>query</code>、<code>auth</code>、<code>shutdown</code>。插件内存状态跨页面保留，宿主也不会为每个操作重新起进程。</p>
+
+<h2>6. 可变组件树与 patch</h2>
+<p>每个节点有稳定 id。首次加载宿主收到完整 <code>tree</code>；之后属性修改只发 <code>patch</code>。</p>
+<pre>label := ui.Text("0")
+button := ui.FilledButton("加一", func(c *tb.Ctx) {
+    label.SetText("1")          // 只改这一个节点
+    button.SetEnabled(false)    // 控制可用状态
+})</pre>
+
+<h3>6.1 结构操作</h3>
+<pre>root.Add(child)          // 追加
+root.Insert(0, child)    // 插入
+child.Remove()           // 删除
+node.Set("padding", 16)  // 修改任意属性
+node.On("press", fn)     // 绑定事件</pre>
+
+<h3>6.2 patch</h3>
+<pre>{"t":"patch","payload":{"seq":12,"ops":[
+  {"op":"set","id":"n7","props":{"text":"点击 1 次"}},
+  {"op":"insert","parent":"n3","index":2,"node":{...}},
+  {"op":"remove","id":"n10"},
+  {"op":"move","id":"n4","parent":"n3","index":0},
+  {"op":"replace","id":"n5","node":{...}}
+]}}</pre>
+<p>宿主按 id 更新对应 <code>ValueNotifier</code>，只重建该节点；key 使用 node id，TextField 光标/滚动位置不会丢。</p>
+
+<h2 class="pagebreak">7. UI 组件与事件</h2>
+<p>UI 构造器在 <code>zytb/tb/ui</code>。属性用 <code>ui.P{...}</code> 传入。</p>
+
+<h3>7.1 布局</h3>
+<pre>ui.Column(ui.P{"padding": 16, "gap": 12}, ...)
+ui.Row(ui.P{"gap": 8}, ...)
+ui.Center(child)
+ui.Padding(16, child)
+ui.SizedBox(200, 48, child)
+ui.Expanded(child)
+ui.Spacer()
+ui.Divider()
+ui.Card(ui.P{"variant": "filled"}, child)
+ui.ListView(ui.P{"padding": []int{16, 8, 16, 24}}, ...)</pre>
+
+<h3>7.2 文本/图标/图片</h3>
+<pre>ui.Text("标题", ui.P{"fontSize": 20, "color": "primary"})
+ui.Icon("home", ui.P{"size": 20})
+ui.Image("https://.../a.png", ui.P{"fit": "cover"})
+ui.Badge("3", child)
+ui.Chip("标签")</pre>
+
+<h3>7.3 按钮</h3>
+<pre>ui.FilledButton("保存", func(c *tb.Ctx) { ... })
+ui.TonalButton("取消", fn)
+ui.ElevatedButton("提交", fn)
+ui.OutlinedButton("更多", fn)
+ui.TextButton("跳过", fn)
+ui.IconButton("refresh", fn)
+ui.FloatingActionButton("add", "新建", fn)</pre>
+<p>按钮按下调用一个函数，函数里自行决定跳页面、开抽屉还是弹窗：</p>
+<pre>ui.OutlinedButton("弹窗", func(c *tb.Ctx) {
+    _ = c.UI().Dialog(ui.Column(ui.P{"gap": 12},
+        ui.Text("来自插件的弹窗"),
+        ui.FilledButton("关闭", func(c *tb.Ctx) { _ = c.UI().Close() }),
+    ))
+})
+
+ui.OutlinedButton("抽屉", func(c *tb.Ctx) {
+    _ = c.UI().Drawer(ui.Column(ui.P{"gap": 12}, ui.Text("抽屉内容")))
+})
+
+ui.OutlinedButton("底部", func(c *tb.Ctx) {
+    _ = c.UI().Sheet(ui.Column(ui.P{"gap": 12}, ui.Text("底部弹层")))
+})</pre>
+
+<h3>7.4 输入与受控组件</h3>
+<pre>ui.TextField(ui.P{"label": "名字", "hint": "实时回显"},
+    func(c *tb.Ctx, value string) { ... },   // onChange
+    func(c *tb.Ctx, value string) { ... },   // onSubmit
+)
+
+ui.Switch(enabled, func(c *tb.Ctx, value bool) {
+    // 不用手动 Set("value")，ui.Switch 已写回
+})
+
+ui.Slider(0.5, 0, 1, func(c *tb.Ctx, value float64) { ... })
+
+ui.NavigationBar([]ui.Destination{
+    {Icon: "home", Label: "首页"},
+    {Icon: "person", Label: "我的"},
+}, 0, func(c *tb.Ctx, index int) { ... })</pre>
+
+<h3>7.5 页面骨架</h3>
+<pre>ui.Scaffold("标题", ui.ListView(...),
+    ui.P{"appBar": ui.AppBar("标题", ui.IconButton("refresh", fn))})</pre>
+
+<h3>7.6 事件名</h3>
+<table>
+<tr><th>事件</th><th>触发</th><th>参数</th></tr>
+<tr><td><code>press</code></td><td>按钮/列表项/手势</td><td>无</td></tr>
+<tr><td><code>longPress</code></td><td>长按</td><td>无</td></tr>
+<tr><td><code>change</code></td><td>TextField/Switch/Slider</td><td>字符串/布尔/数字</td></tr>
+<tr><td><code>submit</code></td><td>输入框提交</td><td>字符串</td></tr>
+<tr><td><code>select</code></td><td>NavigationBar/SegmentedButton</td><td>index</td></tr>
+</table>
+
+<h2>8. 状态、事件、命令</h2>
+<h3>8.1 状态</h3>
+<pre>count := ctx.State("count")
+count.Set(1)
+count.Int() / count.String() / count.Bool() / count.Get()</pre>
+<h3>8.2 事件对象</h3>
+<pre>func(c *tb.Ctx) {
+    text := c.Event.String(0)
+    value := c.Event.Bool(0)
+    index := c.Event.Int(0)
+    number := c.Event.Float(0)
+}</pre>
+<h3>8.3 命令</h3>
+<pre>c.Command(boardNode, "play", map[string]any{"seek": 12.5})</pre>
+
+<h3>8.4 宿主事件</h3>
+<pre>ctx.Events().Subscribe("account.changed", func(c *tb.Ctx, data map[string]any) {
+    c.Toast("账号变了")
+})</pre>
+
+<h2 class="pagebreak">9. 宿主能力：HTTP / 导航 / 文件</h2>
+<h3>9.1 HTTP</h3>
+<pre>resp, err := ctx.HTTP(tb.HTTPRequest{
+    Method: "GET",
+    Path:   "/api/services/app/User/GetInfoAsync",
+})
+if err == nil {
+    body := resp.JSON
+}</pre>
+<p>宿主自动带当前账号 token（同源时），插件不接触 token。</p>
+
+<h3>9.2 导航</h3>
+<pre>ctx.Nav().Push("/note/123", nil)
+ctx.Nav().OpenPage("about", nil)   // 插件自己的页面
+ctx.Nav().Pop()                    // 关闭当前插件页</pre>
+
+<h3>9.3 文件选择（content://）</h3>
+<pre>ref, err := ctx.Files().Pick(tb.PickOptions{
+    Types: []string{"zip", "png"},
+})
+if err != nil { return }
+
+data, _ := ctx.Files().ReadAll(ref, 64&lt;&lt;20)  // 小文件
+path, _ := ctx.Files().Path(ref)             // 大文件落地
+_ = ctx.Files().Save("export.zip", data)     // 保存回宿主</pre>
+<table>
+<tr><th>方法</th><th>说明</th></tr>
+<tr><td><code>Pick</code></td><td>宿主 file_picker，插件只拿 FileRef</td></tr>
+<tr><td><code>ReadAll(max)</code></td><td>分块 RPC 读取，超过上限报错</td></tr>
+<tr><td><code>Path()</code></td><td>宿主/插件主机把 content:// 落地成插件可读路径</td></tr>
+<tr><td><code>Save(name, data)</code></td><td>宿主保存框，插件不接触 URI</td></tr>
+</table>
+
+<h2>10. 复合组件</h2>
+<h3>10.1 画板渲染</h3>
+<pre>ui.BoardView("https://.../answer.zip", ui.P{
+    "autoPlay": true, "loop": false, "fit": "contain",
+})</pre>
+<p>复用 <code>BoardZipViewer</code>；URL 由宿主带登录态下载。</p>
+
+<h3>10.2 视频</h3>
+<pre>ui.VideoPlayer("https://.../demo.mp4", ui.P{
+    "autoPlay": true, "loop": false,
+})
+ctx.Command(playerNode, "seek", map[string]any{"seconds": 10})
+ctx.Command(playerNode, "play", nil)</pre>
+
+<h3>10.3 PDF / PPTX / WebView / 笔记</h3>
+<pre>ui.PdfView("https://.../a.pdf")
+ui.PptxView("https://.../a.pptx")
+ui.WebView("https://example.com")
+ui.NoteView(fileID, "笔记标题")</pre>
+<table>
+<tr><th>组件</th><th>宿主实现</th></tr>
+<tr><td>PdfView</td><td>PdfDocumentView（pdfx）</td></tr>
+<tr><td>PptxView</td><td>PptxDocumentView（内置渲染器）</td></tr>
+<tr><td>WebView</td><td>InAppWebView</td></tr>
+<tr><td>NoteView</td><td>NoteDetailPage（整页嵌入）</td></tr>
+</table>
+
+<h3>10.4 画板编辑器（规划中）</h3>
+<p>SDK 已定义 <code>BoardEditor</code> 与 <code>BoardTool</code>（DrawOp 预览 / BoardOp 提交）；宿主编辑内核尚未接入，当前 <code>BoardEditor</code> 显示占位。</p>
+
+<h3>10.5 注入宿主界面</h3>
+<p>插件可以把页面内容注入宿主界面的锚点，宿主每个页面都会渲染：</p>
+<pre>Static: func(r *tb.Registry) {
+    r.Inject("banner", "bottom", "", "banner")
+    r.Page("banner", "注入横幅", "", Banner)
+}
+
+func Banner(ctx *tb.Ctx) *tb.Node {
+    return ui.Card(ui.P{"variant": "filled"},
+        ui.Text("这是插件注入到宿主页面底部的横幅"),
+    )
+}</pre>
+<table>
+<tr><th>anchor</th><th>位置</th></tr>
+<tr><td><code>top</code></td><td>页面顶部</td></tr>
+<tr><td><code>bottom</code></td><td>页面底部</td></tr>
+<tr><td><code>left</code> / <code>right</code></td><td>左右侧栏（320 宽）</td></tr>
+<tr><td><code>center</code></td><td>页面中央</td></tr>
+</table>
+<p>同一个插件只启动一个进程；进入 <code>/plugin/...</code> 时注入层隐藏，返回宿主页面时重新打开注入页。</p>
+
+<h2 class="pagebreak">11. 登录提供方</h2>
+<p>插件可以注册一个或多个账号提供方。宿主需要 token/apiHost 时调用插件，插件返回账号信息。</p>
+
+<h3>11.1 声明</h3>
+<pre>Static: func(r *tb.Registry) {
+    r.Provider("demo", "演示账号")
+    r.Permissions("http")
+}</pre>
+
+<h3>11.2 实现</h3>
+<pre>Auth: func(provider string, account map[string]any) (map[string]any, error) {
+    if provider != "demo" {
+        return nil, fmt.Errorf("未知提供方")
+    }
+    name := "演示用户"
+    if v, ok := account["userName"].(string); ok &amp;&amp; v != "" {
+        name = v
+    }
+    return map[string]any{
+        "token":       "demo-token-" + name,
+        "apiBaseUrl":  "https://demo.example.com",
+        "userName":    name,
+        "displayName": name,
+        "userId":      "demo-1",
+    }, nil
+}</pre>
+
+<h3>11.3 宿主行为</h3>
+<ul>
+<li>安装时把 providers 写进 static.json；</li>
+<li>“插件账号”页可选择提供方、输入参数、添加账号；</li>
+<li>账号写入主账号列表，切换账号/刷新 token 时重新执行 <code>--auth</code>；</li>
+<li>宿主拿 <code>token</code> 与 <code>apiBaseUrl</code> 建会话。</li>
+</ul>
+
+<h2>12. 协议 v2</h2>
+<table>
+<tr><th>方向</th><th>t</th><th>payload</th></tr>
+<tr><td>宿主→插件</td><td><code>init</code></td><td>api/pluginId/dataDir/host（必须是第一条）</td></tr>
+<tr><td>插件→宿主</td><td><code>ready</code></td><td>apiVersion/sdkVersion/pluginId</td></tr>
+<tr><td>宿主→插件</td><td><code>declare</code></td><td>id（返回 declared）</td></tr>
+<tr><td>宿主→插件</td><td><code>open</code></td><td>id + page/context（返回 tree）</td></tr>
+<tr><td>宿主→插件</td><td><code>query</code></td><td>id + position/context（返回 entries）</td></tr>
+<tr><td>宿主→插件</td><td><code>auth</code></td><td>id + provider/account（返回 authResult）</td></tr>
+<tr><td>插件→宿主</td><td><code>tree</code></td><td>{tree, seq}</td></tr>
+<tr><td>插件→宿主</td><td><code>patch</code></td><td>{seq, ops[]}</td></tr>
+<tr><td>宿主→插件</td><td><code>event</code></td><td>{node, event, args}</td></tr>
+<tr><td>插件→宿主</td><td><code>rpc</code></td><td>{method, args}</td></tr>
+<tr><td>宿主→插件</td><td><code>rpcResult</code></td><td>{ok, value/error}</td></tr>
+<tr><td>宿主→插件</td><td><code>registry.query</code></td><td>{position, context}</td></tr>
+<tr><td>插件→宿主</td><td><code>entries</code></td><td>{entries}（回应 query）</td></tr>
+<tr><td>插件→宿主</td><td><code>authResult</code></td><td>{ok, auth/error}（回应 auth）</td></tr>
+<tr><td>宿主→插件</td><td><code>hostEvent</code></td><td>{name, data}</td></tr>
+<tr><td>双向</td><td><code>shutdown</code></td><td>—</td></tr>
+</table>
+
+<h3>12.1 RPC 方法</h3>
+<table>
+<tr><th>method</th><th>说明</th></tr>
+<tr><td><code>http</code></td><td>宿主代理请求</td></tr>
+<tr><td><code>toast</code></td><td>短提示</td></tr>
+<tr><td><code>nav.push</code> / <code>nav.pop</code></td><td>导航</td></tr>
+<tr><td><code>plugin.openPage</code></td><td>打开插件页</td></tr>
+<tr><td><code>ui.overlay</code></td><td>打开插件浮层（dialog/drawer/sheet）</td></tr>
+<tr><td><code>ui.closeOverlay</code></td><td>关闭浮层</td></tr>
+<tr><td><code>ui.command</code></td><td>复合组件命令</td></tr>
+<tr><td><code>files.pick/read/path/save</code></td><td>文件桥</td></tr>
+<tr><td><code>account.current</code></td><td>当前账号信息</td></tr>
+</table>
+
+<h2>13. 宿主 Dart API</h2>
+<h3>13.1 启动会话</h3>
+<pre>// 每个插件只保留一个会话
+final session = await PluginSessionRegistry.instance.acquire(
+  pluginId: plugin.manifest.id,
+  binaryPath: plugin.binaryPath!,
+  packagePath: plugin.packagePath,
+  host: JsPluginHostInfo(...),
+  dataDirectory: pluginDataDir,
+);
+await session.openPage(page.id, pageContext);
+</pre>
+<h3>13.2 页面</h3>
+<pre>TbPluginPage(
+  pluginId: id,
+  binaryPath: binary,
+  pageId: pageId,
+  packagePath: plugin.packagePath,  // Android 用
+  host: host,
+  onOpenPage: ...,
+  onNavigate: ...,
+  onPop: ...,
+)</pre>
+<h3>13.3 管理器</h3>
+<pre>PluginManager.instance.installPackage(bytes);
+PluginManager.instance.actionsFor("Homepage:Menu");
+PluginManager.instance.dynamicActionsFor("Note:Detail", context);
+PluginManager.instance.requestAuth(provider, input);
+</pre>
+
+<h2>14. Android 插件主机与安装</h2>
+<ol>
+<li>主 App 首次进入插件页检测 PluginHost 是否安装；</li>
+<li>未安装时弹窗，从 assets 里的 <code>pluginhost.apk</code> 走 PackageInstaller；</li>
+<li>PluginHost 是 targetSdk 28、与主 App 同签名的独立 APK；</li>
+<li>绑定签名级 AIDL，传插件 zip 的 PFD，拿 <code>port/token/dataDir</code>；</li>
+<li>helper 用<strong>无参数</strong>方式启动插件二进制，插件通过 <code>init</code> 拿到 dataDir；</li>
+<li>Dart 连 loopback socket，发 token 后复用同一套 NDJSON。</li>
+</ol>
+
+<h3>14.1 GitHub Actions</h3>
+<pre>- name: Build plugin host APK
+  working-directory: pluginhost
+  env:
+    ANDROID_KEYSTORE_PATH: ${{ github.workspace }}/android/upload-keystore.jks
+    ...
+  run: |
+    ./gradlew :app:assembleRelease
+    mkdir -p ../android/app/src/main/assets/pluginhost
+    cp app/build/outputs/apk/release/app-release.apk \
+      ../android/app/src/main/assets/pluginhost/pluginhost.apk</pre>
+
+<div class="warn">插件主机 targetSdk 28 是 exec 豁免的前提，不能随手升 target；它只能侧载，不能上 Google Play。</div>
+
+<h2>15. Schema 生成器与 Dart 工厂</h2>
+<h3>15.1 扫描 Flutter SDK</h3>
+<pre>python tool/tb_schema/gen_schema.py
+# =&gt; docs/tb_widget_schema.json
+#    680 Widget / 4929 构造参数</pre>
+
+<h3>15.2 生成 Dart 工厂</h3>
+<pre>python tool/tb_schema/gen_factory.py
+python tool/tb_schema/iterate.py
+# =&gt; lib/core/plugins/runtime/tb_generated_factory.dart
+#    337 个可编译 Widget</pre>
+<p>生成器把不认识的必填参数用 <code>throw UnimplementedError</code> 占位；迭代脚本跑 analyze，把构造本身不可实例化的类写进 <code>excluded.json</code>。</p>
+<p>宿主 builder 的手写分支优先，未命中的类型落到生成工厂，再不行显示未知组件占位。</p>
+
+<h2 class="pagebreak">16. 调试、测试与故障排查</h2>
+<h3>16.1 常用命令</h3>
+<pre>go test ./...                      # SDK
+flutter test test/tb_plugin_test.dart
+flutter analyze lib
+flutter build windows --debug
+cd pluginhost &amp;&amp; ./gradlew :app:assembleDebug</pre>
+
+<h3>16.2 日志</h3>
+<ul>
+<li>宿主：<code>debugPrint('[TbPlugin] ...')</code></li>
+<li>插件 stderr：宿主日志面板</li>
+<li>Android：<code>adb logcat | grep PluginHost</code></li>
+</ul>
+
+<h3>16.3 常见问题</h3>
+<table>
+<tr><th>现象</th><th>原因 / 处理</th></tr>
+<tr><td>插件进程起不来</td><td>平台 key 不匹配、二进制没有执行位、Android 未装 PluginHost</td></tr>
+<tr><td>页面空白/未知组件</td><td>类型没有手写映射，也不在生成工厂子集；看 debugPrint</td></tr>
+<tr><td>Switch 不动</td><td>受控组件必须写回 <code>value</code>；<code>ui.Switch</code> 已内置</td></tr>
+<tr><td>返回卡死</td><td>用 <code>Nav().Pop()</code>，不要 <code>Push("/")</code></td></tr>
+<tr><td>安装更新失败（Windows）</td><td>插件进程 cwd 锁住目录；SDK 已把 cwd 移到系统临时目录</td></tr>
+<tr><td>中文乱码</td><td>安装期 <code>--declare</code> 用 UTF-8 解码</td></tr>
+</table>
+
+<h2>17. 完整示例与 API 速查</h2>
+<h3>17.1 带账号/文件/复合组件的页面</h3>
+<pre>func Home(ctx *tb.Ctx) *tb.Node {
+    name := ctx.State("name")
+
+    return ui.Scaffold("示例", ui.ListView(ui.P{"padding": 16, "gap": 12},
+        ui.TextField(ui.P{"label": "名字"},
+            func(c *tb.Ctx, v string) { name.Set(v) }, nil),
+        ui.Text("你好，"+name.String()),
+        ui.FilledButton("选文件", func(c *tb.Ctx) {
+            ref, err := c.Files().Pick(tb.PickOptions{Types: []string{"pdf"}})
+            if err != nil { c.Toast(err.Error()); return }
+            path, err := c.Files().Path(ref)
+            if err == nil { c.Toast("已落地："+path) }
+        }),
+        ui.BoardView("https://.../board.zip"),
+        ui.VideoPlayer("https://.../demo.mp4"),
+        ui.FilledButton("关于", func(c *tb.Ctx) { c.Nav().OpenPage("about", nil) }),
+    ))
+}</pre>
+
+<h3>17.2 Node 速查</h3>
+<table>
+<tr><th>方法</th><th>说明</th></tr>
+<tr><td><code>Set(k,v)</code></td><td>改属性，发 patch</td></tr>
+<tr><td><code>SetText/SetEnabled</code></td><td>常用属性快捷方式</td></tr>
+<tr><td><code>Add/Insert/Remove</code></td><td>结构变化</td></tr>
+<tr><td><code>On(event, fn)</code></td><td>事件</td></tr>
+<tr><td><code>ID()</code></td><td>稳定 id</td></tr>
+</table>
+
+<h3>17.3 Ctx 速查</h3>
+<table>
+<tr><th>方法</th><th>说明</th></tr>
+<tr><td><code>State(key)</code></td><td>会话状态</td></tr>
+<tr><td><code>HTTP(req)</code></td><td>宿主代理 HTTP</td></tr>
+<tr><td><code>Nav()</code></td><td>Push/Pop/OpenPage</td></tr>
+<tr><td><code>Files()</code></td><td>Pick/Read/Path/Save</td></tr>
+<tr><td><code>Toast(msg)</code></td><td>提示</td></tr>
+<tr><td><code>Command(node,name,args)</code></td><td>复合组件命令</td></tr>
+<tr><td><code>Events()</code></td><td>宿主事件</td></tr>
+<tr><td><code>DataDir()</code></td><td>插件私有目录</td></tr>
+</table>
+
+<h3>17.4 资源</h3>
+<ul>
+<li>SDK：<code>sdk/go/tb</code>、<code>sdk/go/tb/ui</code></li>
+<li>示例：<code>plugin/go-example</code></li>
+<li>打包：<code>tool/build_go_plugin.ps1</code></li>
+<li>Schema：<code>tool/tb_schema</code>、<code>docs/tb_widget_schema.json</code></li>
+<li>插件主机：<code>pluginhost/</code></li>
+<li>计划：<code>docs/tbplugin_plan.md</code></li>
+</ul>
+
+<p style="margin-top:10mm;color:#5b6472;font-size:9pt">TbPlugin 开发文档 · 2026-12 · 由 ZhongYuToolBox 插件平台生成</p>
+
+</body>
+</html>

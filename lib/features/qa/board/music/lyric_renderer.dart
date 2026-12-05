@@ -829,18 +829,21 @@ class _Scene {
   Future<void> paintAllTextures({
     void Function(String stage, double percent)? onProgress,
   }) async {
+    // 首帧按“淡入已完成”取色：源项目 t=0 时整屏 alpha=0，播放器里会先空一屏，
+    // 暂停/快照状态看起来就像“没有字幕”。这里预热到淡入结束时刻。
+    final paintFloor = math.min(fadeDuration, 400);
     if (!raster) {
       // 文字精灵由原生播放器绘制，不生成任何位图。
-      final active = activeLyricLines(lines, presentationEnds, 0).toSet();
+      final active = activeLyricLines(lines, presentationEnds, paintFloor).toSet();
       for (var i = 0; i < sprites.length; i++) {
-        sprites[i].color = glyphColor(i, 0, 0, active, <int>{});
+        sprites[i].color = glyphColor(i, 0, paintFloor, active, <int>{});
       }
       return;
     }
-    final active = activeLyricLines(lines, presentationEnds, 0).toSet();
+    final active = activeLyricLines(lines, presentationEnds, paintFloor).toSet();
     final fading = <int>{};
     for (var i = 0; i < sprites.length; i++) {
-      final color = glyphColor(i, 0, 0, active, fading);
+      final color = glyphColor(i, 0, paintFloor, active, fading);
       sprites[i].color = color;
       sprites[i].png = await texture(i, color, null);
       if (onProgress != null && i % 24 == 0) {
@@ -1005,7 +1008,8 @@ class _Scene {
     final events = <SceneEvent>[];
     final currentColors = <int>[for (final sprite in sprites) sprite.color ?? -1];
     final currentWipes = <double?>[
-      for (var i = 0; i < sprites.length; i++) wipeProgress(i, active, 0, activeSet, fadingSet),
+      for (var i = 0; i < sprites.length; i++)
+        wipeProgress(i, active, math.min(fadeDuration, 400), activeSet, fadingSet),
     ];
     var lastScroll = 0.0;
     var motionStart = 0;
@@ -1097,20 +1101,21 @@ class _Scene {
 
       final changes = <SceneChange>[];
       if (!raster || textureTimes.contains(time)) {
-        final paintActive = activeLyricLines(lines, presentationEnds, time).toSet();
+        final colorTime = math.max(time, math.min(fadeDuration, 400));
+        final paintActive = activeLyricLines(lines, presentationEnds, colorTime).toSet();
         final paintFading = simultaneous && fadeDuration > 0
             ? <int>{
                 for (var i = 0; i < lines.length; i++)
-                  if (lines[i].time <= time &&
-                      presentationEnds[i] <= time &&
-                      time < presentationEnds[i] + fadeDuration)
+                  if (lines[i].time <= colorTime &&
+                      presentationEnds[i] <= colorTime &&
+                      colorTime < presentationEnds[i] + fadeDuration)
                     i,
               }
             : <int>{};
         final targets = <int>{...visible, for (final line in oldSet) ...lineSprites[line]};
         for (final index in targets) {
-          final color = glyphColor(index, active, time, paintActive, paintFading);
-          final wipe = wipeProgress(index, active, time, paintActive, paintFading);
+          final color = glyphColor(index, active, colorTime, paintActive, paintFading);
+          final wipe = wipeProgress(index, active, colorTime, paintActive, paintFading);
           if (color != currentColors[index] || wipe != currentWipes[index]) {
             currentColors[index] = color;
             currentWipes[index] = wipe;

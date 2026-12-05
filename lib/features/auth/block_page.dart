@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../core/config/app_config.dart';
 import '../../core/storage/session_manager.dart';
-import '../../core/theme/app_theme.dart';
 
 /// 封禁全屏阻断（复刻 ForceBlock）
 class BlockPage extends StatelessWidget {
@@ -22,7 +21,11 @@ class BlockPage extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.block, size: 56, color: AppColors.danger),
+                  Icon(
+                    Icons.block,
+                    size: 56,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
                   const SizedBox(height: 16),
                   const Text(
                     '账号已被封禁',

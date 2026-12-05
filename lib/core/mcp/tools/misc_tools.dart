@@ -1,6 +1,8 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../mcp/mcp_registry.dart';
 import '../../mcp/mcp_navigation.dart';
@@ -15,6 +17,7 @@ import '../../../features/assessment/exam_pending_store.dart';
 import '../../../features/home/message_unread_store.dart';
 import '../../../features/linspirer/linspirer_binding_store.dart';
 import '../../../features/qa/qa_unread_store.dart';
+import '../../../features/resources/pdf_note_service.dart';
 import '../../../features/questionnaire/questionnaire_page.dart';
 import '../../network/api_client.dart';
 import '../../plugins/plugin_manager.dart';
@@ -305,6 +308,7 @@ void registerMiscTools(McpToolRegistry registry) {
                 'version': plugin.manifest.version,
                 'author': plugin.manifest.author,
                 'description': plugin.manifest.description,
+                'runtime': plugin.manifest.runtime,
                 'enabled': plugin.enabled,
                 'directory': plugin.directoryPath,
                 'pages': [
@@ -312,8 +316,7 @@ void registerMiscTools(McpToolRegistry registry) {
                     {
                       'id': page.id,
                       'title': page.title,
-                      'library': page.library,
-                      'function': page.function,
+                      'title': page.title,
                     },
                 ],
                 'actions': [
@@ -324,6 +327,10 @@ void registerMiscTools(McpToolRegistry registry) {
                       'label': action.label,
                       'pageId': action.pageId,
                     },
+                ],
+                'providers': [
+                  for (final provider in plugin.manifest.providers)
+                    {'id': provider.id, 'name': provider.name},
                 ],
               },
           ],
@@ -516,6 +523,38 @@ void registerMiscTools(McpToolRegistry registry) {
       },
     ),
     mcpTool(
+      name: 'tb_notes_import_pdf',
+      title: '导入 PDF 到云笔记',
+      description: '把本机 PDF 逐页渲染并上传成一条云笔记（需要登录）。',
+      category: '云笔记',
+      properties: {
+        'path': strProp('PDF 本机路径'),
+        'noteName': strProp('笔记名称，省略用文件名'),
+        'parentId': strProp('父文件夹 id，默认 0'),
+      },
+      run: (call) async {
+        final path = call.requireString('path');
+        final file = File(path);
+        if (!await file.exists()) {
+          throw StateError('文件不存在：$path');
+        }
+        final bytes = await file.readAsBytes();
+        final fallbackName = file.uri.pathSegments.isEmpty
+            ? 'PDF 笔记'
+            : file.uri.pathSegments.last.replaceAll(RegExp(r'\\.pdf$', caseSensitive: false), '');
+        final noteName = call.optString('noteName')?.trim();
+        await PdfNoteService.importFiles(
+          files: [NoteImportFile(name: file.uri.pathSegments.last, bytes: bytes)],
+          noteName: noteName == null || noteName.isEmpty ? fallbackName : noteName,
+          parentId: call.optString('parentId') ?? '0',
+          onProgress: (percent, text) {
+            debugPrint('[tb_notes_import_pdf] $percent% $text');
+          },
+        );
+        return {'ok': true, 'noteName': noteName, 'bytes': bytes.length};
+      },
+    ),
+    mcpTool(
       name: 'tb_messages_open',
       title: '在 App 打开消息中心',
       description: '打开 App 消息中心（公告 + 专栏消息）。',
@@ -566,3 +605,6 @@ Map<String, Object?> _linspirerAppJson(LinspirerApp app) => {
   'icon': app.icon,
   'source': app.source,
 };
+
+
+

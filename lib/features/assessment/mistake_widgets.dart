@@ -8,6 +8,7 @@ import '../../data/api/mistake_v2_api.dart';
 import '../../data/models/mistake_v2.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/image_preview.dart';
+import 'mistake_create_page.dart';
 import 'mistake_v2_detail_view.dart';
 
 /// 错题条目：M3E 圆角卡片，不再在行内放删除按钮。
@@ -147,11 +148,15 @@ class MistakeCollectionTile extends StatelessWidget {
     super.key,
     required this.collection,
     required this.onTap,
+    this.onLongPress,
+    this.onSecondaryTap,
     this.selected = false,
   });
 
   final Map<String, dynamic> collection;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final ValueChanged<Offset>? onSecondaryTap;
   final bool selected;
 
   String get _name {
@@ -170,12 +175,13 @@ class MistakeCollectionTile extends StatelessWidget {
         ? scheme.onSecondaryContainer.withValues(alpha: 0.72)
         : scheme.onSurfaceVariant;
 
-    return Material(
+    final content = Material(
       color: selected ? scheme.secondaryContainer : scheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
           child: Row(
@@ -226,13 +232,20 @@ class MistakeCollectionTile extends StatelessWidget {
         ),
       ),
     );
+
+    if (onSecondaryTap == null) return content;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onSecondaryTapDown: (details) => onSecondaryTap!(details.globalPosition),
+      child: content,
+    );
   }
 }
 
 /// 错题详情预览：顶部标题 + 加入错题集，下面是详情正文。
 ///
 /// 「所有错题」和「错题集」的桌面右栏共用。
-class MistakePreviewPane extends StatelessWidget {
+class MistakePreviewPane extends StatefulWidget {
   const MistakePreviewPane({super.key, required this.item, this.bodyBuilder});
 
   final MistakeItemV2 item;
@@ -241,9 +254,45 @@ class MistakePreviewPane extends StatelessWidget {
   final Widget Function(MistakeItemV2 item)? bodyBuilder;
 
   @override
+  State<MistakePreviewPane> createState() => _MistakePreviewPaneState();
+}
+
+class _MistakePreviewPaneState extends State<MistakePreviewPane> {
+  int _reload = 0;
+
+  Future<void> _edit() async {
+    final item = widget.item;
+    final id = int.tryParse(item.id) ?? 0;
+    if (id <= 0) return;
+    try {
+      final detail = await MistakeV2Api.getDetail(
+        item.id,
+        custom: item.isCustom,
+      );
+      if (!mounted) return;
+      if (detail == null) {
+        showToast(context, '加载错题详情失败');
+        return;
+      }
+      final updated = await showEditMistake(
+        context,
+        detail: detail,
+        custom: item.isCustom,
+        itemId: id,
+        topicId: (item.raw['topicId'] as num?)?.toInt(),
+        title: item.title,
+      );
+      if (updated && mounted) setState(() => _reload++);
+    } catch (e) {
+      if (mounted) showToast(context, e.toString());
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final item = widget.item;
     return Column(
       children: [
         Padding(
@@ -263,9 +312,19 @@ class MistakePreviewPane extends StatelessWidget {
                 ),
               ),
               IconButton(
+                tooltip: '编辑错题',
+                visualDensity: VisualDensity.compact,
+                onPressed: _edit,
+                icon: const Icon(Icons.edit_outlined),
+              ),
+              IconButton(
                 tooltip: '加入错题集',
                 visualDensity: VisualDensity.compact,
-                onPressed: () => addMistakeItemToCollection(context, item.id),
+                onPressed: () => addMistakeItemToCollection(
+                  context,
+                  item.id,
+                  custom: item.isCustom,
+                ),
                 icon: const Icon(Icons.create_new_folder_outlined),
               ),
               const SizedBox(width: 4),
@@ -278,9 +337,9 @@ class MistakePreviewPane extends StatelessWidget {
         ),
         Expanded(
           child:
-              bodyBuilder?.call(item) ??
+              widget.bodyBuilder?.call(item) ??
               MistakeV2DetailView(
-                key: ValueKey<String>(item.id),
+                key: ValueKey<String>('${item.id}-$_reload'),
                 itemId: item.id,
                 custom: item.isCustom,
                 fallbackStem: item.stemShoot,
@@ -297,6 +356,8 @@ class MistakeCollectionList extends StatelessWidget {
     super.key,
     required this.collections,
     required this.onSelect,
+    this.onLongPress,
+    this.onSecondaryTap,
     this.selectedId,
     this.loading = false,
     this.error,
@@ -307,6 +368,9 @@ class MistakeCollectionList extends StatelessWidget {
 
   final List<Map<String, dynamic>> collections;
   final ValueChanged<Map<String, dynamic>> onSelect;
+  final ValueChanged<Map<String, dynamic>>? onLongPress;
+  final void Function(Offset position, Map<String, dynamic> collection)?
+  onSecondaryTap;
   final int? selectedId;
   final bool loading;
   final String? error;
@@ -333,6 +397,12 @@ class MistakeCollectionList extends StatelessWidget {
           collection: collection,
           selected: id != null && id == selectedId,
           onTap: () => onSelect(collection),
+          onLongPress: onLongPress == null
+              ? null
+              : () => onLongPress!(collection),
+          onSecondaryTap: onSecondaryTap == null
+              ? null
+              : (position) => onSecondaryTap!(position, collection),
         );
       },
     );
@@ -511,9 +581,143 @@ Future<String?> _showCreateCollectionDialog(BuildContext context) {
   );
 }
 
-/// 桌面端新建错题集对话框（控制器随对话框一起销毁）。
+/// 重命名错题集：桌面端对话框，移动端底部抽屉。
+Future<bool> renameMistakeCollection(
+  BuildContext context,
+  Map<String, dynamic> collection,
+) async {
+  final id = (collection['id'] as num?)?.toInt() ?? 0;
+  if (id == 0) return false;
+  final current = (collection['name'] ?? '').toString();
+  final String? name;
+  if (context.isDesktopLayout) {
+    name = await showDialog<String>(
+      context: context,
+      builder: (_) => _CreateCollectionDialog(
+        title: '重命名错题集',
+        submitLabel: '保存',
+        initialName: current,
+      ),
+    );
+  } else {
+    name = await showModalBottomSheet<String>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _CreateCollectionSheet(
+        title: '重命名错题集',
+        submitLabel: '保存',
+        initialName: current,
+      ),
+    );
+  }
+  if (name == null || !context.mounted) return false;
+  final trimmed = name.trim();
+  if (trimmed.isEmpty || trimmed == current.trim()) return false;
+  try {
+    await MistakeV2Api.renameCollection(id, trimmed);
+    if (context.mounted) showToast(context, '已重命名');
+    return true;
+  } catch (e) {
+    if (context.mounted) showToast(context, e.toString());
+    return false;
+  }
+}
+
+/// 移动端长按错题集：底部操作抽屉。
+Future<void> showCollectionActionsSheet(
+  BuildContext context,
+  Map<String, dynamic> collection, {
+  required Future<void> Function() onChanged,
+}) async {
+  final name = (collection['name'] ?? '').toString().trim();
+  final action = await showModalBottomSheet<String>(
+    context: context,
+    useRootNavigator: true,
+    showDragHandle: true,
+    builder: (sheetContext) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                name.isEmpty ? '未命名错题集' : name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(
+                  sheetContext,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
+          ListTile(
+            leading: const Icon(Icons.drive_file_rename_outline),
+            title: const Text('重命名'),
+            onTap: () => Navigator.pop(sheetContext, 'rename'),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ),
+  );
+  if (action == 'rename' && context.mounted) {
+    final ok = await renameMistakeCollection(context, collection);
+    if (ok) await onChanged();
+  }
+}
+
+/// 桌面端右击错题集：在指针处弹出菜单。
+Future<void> showCollectionContextMenu(
+  BuildContext context,
+  Offset position,
+  Map<String, dynamic> collection, {
+  required Future<void> Function() onChanged,
+}) async {
+  final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
+  if (overlay == null) return;
+  final action = await showMenu<String>(
+    context: context,
+    position: RelativeRect.fromLTRB(
+      position.dx,
+      position.dy,
+      overlay.size.width - position.dx,
+      overlay.size.height - position.dy,
+    ),
+    items: const [
+      PopupMenuItem<String>(
+        value: 'rename',
+        child: Row(
+          children: [
+            Icon(Icons.drive_file_rename_outline, size: 18),
+            SizedBox(width: 12),
+            Text('重命名'),
+          ],
+        ),
+      ),
+    ],
+  );
+  if (!context.mounted) return;
+  if (action == 'rename') {
+    final ok = await renameMistakeCollection(context, collection);
+    if (ok) await onChanged();
+  }
+}
+
+/// 桌面端新建 / 重命名错题集对话框（控制器随对话框一起销毁）。
 class _CreateCollectionDialog extends StatefulWidget {
-  const _CreateCollectionDialog();
+  const _CreateCollectionDialog({
+    this.title = '添加错题集',
+    this.submitLabel = '创建',
+    this.initialName = '',
+  });
+
+  final String title;
+  final String submitLabel;
+  final String initialName;
 
   @override
   State<_CreateCollectionDialog> createState() =>
@@ -521,7 +725,18 @@ class _CreateCollectionDialog extends StatefulWidget {
 }
 
 class _CreateCollectionDialogState extends State<_CreateCollectionDialog> {
-  final TextEditingController _controller = TextEditingController();
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialName,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _controller.text.length,
+    );
+  }
 
   @override
   void dispose() {
@@ -531,14 +746,14 @@ class _CreateCollectionDialogState extends State<_CreateCollectionDialog> {
 
   void _submit() {
     final name = _controller.text.trim();
-    if (name.isEmpty) return;
+    if (name.isEmpty || name == widget.initialName.trim()) return;
     Navigator.of(context).pop(name);
   }
 
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('添加错题集'),
+      title: Text(widget.title),
       content: TextField(
         controller: _controller,
         autofocus: true,
@@ -554,8 +769,12 @@ class _CreateCollectionDialogState extends State<_CreateCollectionDialog> {
         ValueListenableBuilder<TextEditingValue>(
           valueListenable: _controller,
           builder: (context, value, _) => FilledButton(
-            onPressed: value.text.trim().isEmpty ? null : _submit,
-            child: const Text('创建'),
+            onPressed:
+                value.text.trim().isEmpty ||
+                    value.text.trim() == widget.initialName.trim()
+                ? null
+                : _submit,
+            child: Text(widget.submitLabel),
           ),
         ),
       ],
@@ -563,16 +782,35 @@ class _CreateCollectionDialogState extends State<_CreateCollectionDialog> {
   }
 }
 
-/// 移动端新建错题集底部抽屉。
+/// 移动端新建 / 重命名错题集底部抽屉。
 class _CreateCollectionSheet extends StatefulWidget {
-  const _CreateCollectionSheet();
+  const _CreateCollectionSheet({
+    this.title = '添加错题集',
+    this.submitLabel = '创建',
+    this.initialName = '',
+  });
+
+  final String title;
+  final String submitLabel;
+  final String initialName;
 
   @override
   State<_CreateCollectionSheet> createState() => _CreateCollectionSheetState();
 }
 
 class _CreateCollectionSheetState extends State<_CreateCollectionSheet> {
-  final TextEditingController _controller = TextEditingController();
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialName,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _controller.text.length,
+    );
+  }
 
   @override
   void dispose() {
@@ -582,7 +820,7 @@ class _CreateCollectionSheetState extends State<_CreateCollectionSheet> {
 
   void _submit() {
     final name = _controller.text.trim();
-    if (name.isEmpty) return;
+    if (name.isEmpty || name == widget.initialName.trim()) return;
     Navigator.of(context).pop(name);
   }
 
@@ -601,7 +839,7 @@ class _CreateCollectionSheetState extends State<_CreateCollectionSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '添加错题集',
+                widget.title,
                 style: textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -631,8 +869,12 @@ class _CreateCollectionSheetState extends State<_CreateCollectionSheet> {
                   ValueListenableBuilder<TextEditingValue>(
                     valueListenable: _controller,
                     builder: (context, value, _) => FilledButton(
-                      onPressed: value.text.trim().isEmpty ? null : _submit,
-                      child: const Text('创建'),
+                      onPressed:
+                          value.text.trim().isEmpty ||
+                              value.text.trim() == widget.initialName.trim()
+                          ? null
+                          : _submit,
+                      child: Text(widget.submitLabel),
                     ),
                   ),
                 ],

@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../core/plugins/runtime/plugin_runtime_page.dart';
+import '../../core/plugins/plugin_feature.dart';
 import '../../core/plugins/plugin_manager.dart';
 import '../../core/plugins/plugin_models.dart';
-import '../../core/plugins/plugin_runtime_page.dart';
 import '../widgets/app_actions.dart';
 import 'md3_expressive_icon_button.dart';
 
@@ -39,6 +40,7 @@ class PluginActionButton extends StatelessWidget {
     return ListenableBuilder(
       listenable: PluginManager.instance,
       builder: (context, _) {
+        if (!PluginFeature.enabled) return const SizedBox.shrink();
         final actions = PluginManager.instance.actionsFor(posId);
         if (actions.isEmpty) return const SizedBox.shrink();
         if (actions.length == 1) {

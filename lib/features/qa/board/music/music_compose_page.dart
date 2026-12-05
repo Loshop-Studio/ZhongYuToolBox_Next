@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -76,6 +77,18 @@ class _MusicComposePageState extends State<MusicComposePage> {
     super.initState();
     _lyrics = widget.initialLyrics ?? '';
     unawaited(_loadTools());
+    // 进入页面先弹文件选择；取消就直接退出，不展示空面板。
+    WidgetsBinding.instance.addPostFrameCallback((_) => _pickAudioOnEnter());
+  }
+
+  Future<void> _pickAudioOnEnter() async {
+    try {
+      final picked = await _pickAudio();
+      if (!picked && mounted) Navigator.of(context).maybePop();
+    } catch (error) {
+      // 桌面/移动端选择器不可用时不要整页崩掉，留在面板里让用户手动再点一次。
+      if (mounted) setState(() => _error = '$error');
+    }
   }
 
   Future<void> _loadTools() async {
@@ -101,7 +114,7 @@ class _MusicComposePageState extends State<MusicComposePage> {
   // 输入
   // -------------------------------------------------------------------------
 
-  Future<void> _pickAudio() async {
+  Future<bool> _pickAudio() async {
     final picked = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: const <String>[
@@ -115,7 +128,7 @@ class _MusicComposePageState extends State<MusicComposePage> {
       ],
     );
     final path = picked?.files.singleOrNull?.path;
-    if (path == null) return;
+    if (path == null) return false;
     setState(() {
       _audioPath = path;
       _audioName = picked!.files.single.name;
@@ -125,7 +138,7 @@ class _MusicComposePageState extends State<MusicComposePage> {
     });
     try {
       final info = await readAudioInfo(path, tools: _tools);
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() {
         _info = info;
         if (info.cover != null) {
@@ -138,6 +151,7 @@ class _MusicComposePageState extends State<MusicComposePage> {
     } finally {
       if (mounted) setState(() => _reading = false);
     }
+    return true;
   }
 
   Future<void> _pickCover() async {
@@ -147,7 +161,8 @@ class _MusicComposePageState extends State<MusicComposePage> {
     );
     final file = picked?.files.singleOrNull;
     if (file == null) return;
-    final bytes = file.bytes ??
+    final bytes =
+        file.bytes ??
         (file.path == null ? null : await File(file.path!).readAsBytes());
     if (bytes == null) return;
     setState(() {
@@ -245,14 +260,17 @@ class _MusicComposePageState extends State<MusicComposePage> {
         _coverBytes = result.cover;
         _coverName = '在线匹配封面';
       }
-      final provider = musicProviderLabels[details.candidate.provider] ??
+      final provider =
+          musicProviderLabels[details.candidate.provider] ??
           details.candidate.provider;
       final lyricState = details.wordLevel
           ? ' · 逐字歌词'
           : details.hasLyrics
           ? ' · 逐行歌词'
           : ' · 无歌词';
-      final warning = details.warnings.isEmpty ? '' : ' · ${details.warnings.first}';
+      final warning = details.warnings.isEmpty
+          ? ''
+          : ' · ${details.warnings.first}';
       _matchStatus = '$provider$lyricState$warning';
     });
     if (details.warnings.isNotEmpty && mounted) {
@@ -360,7 +378,10 @@ class _MusicComposePageState extends State<MusicComposePage> {
               if (build.notices.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 for (final notice in build.notices)
-                  Text('· $notice', style: Theme.of(context).textTheme.bodySmall),
+                  Text(
+                    '· $notice',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
               ],
               const SizedBox(height: 18),
               Row(
@@ -462,8 +483,8 @@ class _MusicComposePageState extends State<MusicComposePage> {
           // 滚轮/触控板手势吃成翻页，表现为"滚界面却在切页签"。
           // 桌面只允许点页签切换，滚轮全部留给页内纵向列表；移动端保留滑动。
           physics: switch (defaultTargetPlatform) {
-            TargetPlatform.android || TargetPlatform.iOS =>
-              const PageScrollPhysics(),
+            TargetPlatform.android ||
+            TargetPlatform.iOS => const PageScrollPhysics(),
             _ => const NeverScrollableScrollPhysics(),
           },
           children: <Widget>[
@@ -518,9 +539,8 @@ class _MusicComposePageState extends State<MusicComposePage> {
               256: 'MP3 256k',
               320: 'MP3 320k',
             },
-            onChanged: (value) => setState(
-              () => _bitrateKbps = value == 0 ? null : value,
-            ),
+            onChanged: (value) =>
+                setState(() => _bitrateKbps = value == 0 ? null : value),
           ),
           _actionTile(
             icon: Icons.image_outlined,
@@ -641,13 +661,25 @@ class _MusicComposePageState extends State<MusicComposePage> {
         _section('模板', [
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-            child: Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: <Widget>[
-                for (final template in lyricTemplates)
-                  _templateCard(template, theme),
-              ],
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                const spacing = 10.0;
+                // 最小 150 宽；能放下几个就用几个，再把整行等分给卡片。
+                final columns = math.max(
+                  2,
+                  ((constraints.maxWidth + spacing) / (150 + spacing)).floor(),
+                );
+                final cardWidth =
+                    (constraints.maxWidth - spacing * (columns - 1)) / columns;
+                return Wrap(
+                  spacing: spacing,
+                  runSpacing: spacing,
+                  children: <Widget>[
+                    for (final template in lyricTemplates)
+                      _templateCard(template, theme, cardWidth),
+                  ],
+                );
+              },
             ),
           ),
         ]),
@@ -731,8 +763,9 @@ class _MusicComposePageState extends State<MusicComposePage> {
             min: 0,
             max: 1600,
             divisions: 32,
-            onChanged: (value) =>
-                _patch((style) => style.copyWith(scrollDuration: value.round())),
+            onChanged: (value) => _patch(
+              (style) => style.copyWith(scrollDuration: value.round()),
+            ),
           ),
           _slider(
             label: '描边',
@@ -757,42 +790,53 @@ class _MusicComposePageState extends State<MusicComposePage> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             child: Row(
               children: [
-                const Text('高亮色'),
-                const Spacer(),
-                for (final color in const <String>[
-                  '',
-                  '#ffffff',
-                  '#ffd166',
-                  '#7ee0ff',
-                  '#ff8fb1',
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: InkWell(
-                      onTap: () => _patch(
-                        (style) => style.copyWith(highlightColor: color),
-                      ),
-                      child: Container(
-                        width: 28,
-                        height: 28,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: color.isEmpty
-                              ? Theme.of(
-                                  context,
-                                ).colorScheme.surfaceContainerHighest
-                              : colorFromHex(color),
-                          border: Border.all(
-                            width: _style.highlightColor == color ? 2.5 : 1,
-                            color: Theme.of(context).colorScheme.primary,
+                SizedBox(
+                  width: 104,
+                  child: Text(
+                    '高亮色',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+                Expanded(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      for (final color in const <String>[
+                        '',
+                        '#ffffff',
+                        '#ffd166',
+                        '#7ee0ff',
+                        '#ff8fb1',
+                      ])
+                        InkWell(
+                          onTap: () => _patch(
+                            (style) => style.copyWith(highlightColor: color),
+                          ),
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: color.isEmpty
+                                  ? Theme.of(
+                                      context,
+                                    ).colorScheme.surfaceContainerHighest
+                                  : colorFromHex(color),
+                              border: Border.all(
+                                width: _style.highlightColor == color ? 2.5 : 1,
+                                color: Theme.of(context).colorScheme.primary,
+                              ),
+                            ),
+                            child: color.isEmpty
+                                ? const Icon(Icons.block, size: 14)
+                                : null,
                           ),
                         ),
-                        child: color.isEmpty
-                            ? const Icon(Icons.block, size: 14)
-                            : null,
-                      ),
-                    ),
+                    ],
                   ),
+                ),
               ],
             ),
           ),
@@ -847,10 +891,7 @@ class _MusicComposePageState extends State<MusicComposePage> {
           _dropdown<int>(
             label: '动画帧率',
             value: _style.animationFps,
-            items: const <int, String>{
-              30: '30fps（兼容优先）',
-              60: '60fps（高帧率）',
-            },
+            items: const <int, String>{30: '30fps（兼容优先）', 60: '60fps（高帧率）'},
             onChanged: (value) =>
                 _patch((style) => style.copyWith(animationFps: value)),
           ),
@@ -860,9 +901,8 @@ class _MusicComposePageState extends State<MusicComposePage> {
             min: 8,
             max: 20,
             divisions: 12,
-            onChanged: (value) => _patch(
-              (style) => style.copyWith(highlightRate: value.round()),
-            ),
+            onChanged: (value) =>
+                _patch((style) => style.copyWith(highlightRate: value.round())),
           ),
           _slider(
             label: '背景行字号',
@@ -886,7 +926,7 @@ class _MusicComposePageState extends State<MusicComposePage> {
     );
   }
 
-  Widget _templateCard(LyricTemplate template, ThemeData theme) {
+  Widget _templateCard(LyricTemplate template, ThemeData theme, double width) {
     final selected = template.id == _style.templateId;
     return InkWell(
       borderRadius: BorderRadius.circular(14),
@@ -895,7 +935,7 @@ class _MusicComposePageState extends State<MusicComposePage> {
           : () => _patch((style) => style.copyWith(templateId: template.id)),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        width: 150,
+        width: width,
         height: 92,
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
@@ -903,9 +943,7 @@ class _MusicComposePageState extends State<MusicComposePage> {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
             width: selected ? 2.5 : 1,
-            color: selected
-                ? theme.colorScheme.primary
-                : Colors.black12,
+            color: selected ? theme.colorScheme.primary : Colors.black12,
           ),
         ),
         child: Column(
@@ -1026,8 +1064,13 @@ class _MusicComposePageState extends State<MusicComposePage> {
       child: Row(
         children: [
           SizedBox(
-            width: 104,
-            child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+            width: 92,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ),
           Expanded(
             child: Slider(
@@ -1039,7 +1082,7 @@ class _MusicComposePageState extends State<MusicComposePage> {
             ),
           ),
           SizedBox(
-            width: 44,
+            width: 40,
             child: Text(
               value >= 10 ? value.round().toString() : value.toStringAsFixed(2),
               textAlign: TextAlign.end,
@@ -1062,13 +1105,19 @@ class _MusicComposePageState extends State<MusicComposePage> {
       child: Row(
         children: [
           SizedBox(
-            width: 104,
-            child: Text(label, style: Theme.of(context).textTheme.bodySmall),
+            width: 92,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ),
           Expanded(
             child: DropdownButtonFormField<T>(
               initialValue: items.containsKey(value) ? value : items.keys.first,
               isDense: true,
+              isExpanded: true,
               decoration: const InputDecoration(
                 border: OutlineInputBorder(),
                 isDense: true,

@@ -5,29 +5,35 @@ import 'package:dio/dio.dart';
 import '../config/app_config.dart';
 import '../storage/session_manager.dart';
 import 'api_exception.dart';
+import 'api_proxy.dart';
 
 /// 统一请求层（复刻 src/utils/request.ts）
 ///
 /// - 自动注入 `Authorization: Bearer <token>`
 /// - 业务地址默认使用当前登录学校的 apiBaseUrl
 /// - 401 时先 refreshToken，失败再用本地凭据自动重登，最后重试一次
+/// - 开了「代理设置」时所有业务接口请求走 HTTP 代理（资源下载不走，见 [ApiProxy]）
 class ApiClient {
   ApiClient._() {
-    dio = Dio(
-      BaseOptions(
-        connectTimeout: const Duration(seconds: 20),
-        receiveTimeout: const Duration(seconds: 40),
-        sendTimeout: const Duration(seconds: 40),
-        responseType: ResponseType.json,
-        validateStatus: (_) => true,
-        headers: {'Content-Type': 'application/json'},
-      ),
-    );
+    dio = ApiProxy.createDio(_baseOptions());
   }
 
   static final ApiClient instance = ApiClient._();
 
+  /// 业务接口客户端：跟随「代理设置」。
   late final Dio dio;
+
+  /// 资源下载客户端：始终直连，不经过代理。
+  late final Dio _resourceDio = Dio(_baseOptions());
+
+  static BaseOptions _baseOptions() => BaseOptions(
+    connectTimeout: const Duration(seconds: 20),
+    receiveTimeout: const Duration(seconds: 40),
+    sendTimeout: const Duration(seconds: 40),
+    responseType: ResponseType.json,
+    validateStatus: (_) => true,
+    headers: {'Content-Type': 'application/json'},
+  );
 
   String get defaultBaseUrl {
     final base = SessionManager.instance.session.apiBaseUrl;
@@ -159,6 +165,9 @@ class ApiClient {
   ///
   /// 和 [request] 一样，默认附带当前登录令牌并在 401 时恢复会话后重试；
   /// 对公开的外部附件请传 `skipAuth: true`，避免把业务令牌发给资源域名。
+  ///
+  /// 二进制下载基本都是图片 / 附件 / 画板等资源，默认**直连**、不经过代理；
+  /// 少数确实属于接口的二进制响应可以传 `useProxy: true`。
   Future<Uint8List> getBytes(
     String path, {
     String? baseUrl,
@@ -166,6 +175,7 @@ class ApiClient {
     Map<String, String>? headers,
     bool skipAuth = false,
     bool skipRecover = false,
+    bool useProxy = false,
   }) async {
     final session = SessionManager.instance.session;
     final url = resolveUrl(path, baseUrl);
@@ -177,7 +187,7 @@ class ApiClient {
 
     late final Response<dynamic> response;
     try {
-      response = await dio.get<dynamic>(
+      response = await (useProxy ? dio : _resourceDio).get<dynamic>(
         url,
         queryParameters: query,
         options: Options(
@@ -200,6 +210,7 @@ class ApiClient {
           headers: headers,
           skipAuth: skipAuth,
           skipRecover: true,
+          useProxy: useProxy,
         );
       }
       await SessionManager.instance.clearSession();

@@ -6,11 +6,13 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/network/api_exception.dart';
+import '../../core/plugins/plugin_feature.dart';
 import '../../core/plugins/plugin_manager.dart';
 import '../../core/plugins/plugin_models.dart';
 import '../../core/plugins/plugin_source_models.dart';
 import '../../core/theme/app_motion.dart';
 import '../../shared/widgets/common.dart';
+import 'plugin_accounts_page.dart';
 
 class PluginManagerPage extends StatefulWidget {
   const PluginManagerPage({super.key});
@@ -472,6 +474,11 @@ class _PluginManagerPageState extends State<PluginManagerPage>
 
   @override
   Widget build(BuildContext context) {
+    if (!PluginFeature.enabled) {
+      return const Scaffold(
+        body: EmptyView(icon: Icons.extension_off_outlined, text: '插件功能暂未开放'),
+      );
+    }
     final plugins = _manager.plugins;
     return Scaffold(
       appBar: AppBar(
@@ -484,6 +491,15 @@ class _PluginManagerPageState extends State<PluginManagerPage>
           ],
         ),
         actions: [
+          IconButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const PluginAccountsPage(),
+              ),
+            ),
+            tooltip: '插件账号',
+            icon: const Icon(Icons.manage_accounts_outlined),
+          ),
           IconButton(
             onPressed: _manager.isRefreshing ? null : _refreshCatalog,
             tooltip: '刷新插件索引',
@@ -802,10 +818,7 @@ class _PluginTileState extends State<_PluginTile> {
                         horizontal: 24,
                       ),
                       leading: Icon(Icons.delete_outline, color: errorColor),
-                      title: Text(
-                        '卸载插件',
-                        style: TextStyle(color: errorColor),
-                      ),
+                      title: Text('卸载插件', style: TextStyle(color: errorColor)),
                       onTap: widget.onRemove,
                     ),
                   ],

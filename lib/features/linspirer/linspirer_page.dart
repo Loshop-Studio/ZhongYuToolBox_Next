@@ -6,7 +6,6 @@ import '../../core/network/api_exception.dart';
 import '../../core/responsive/breakpoints.dart';
 import '../../core/storage/image_cache_manager.dart';
 import '../../core/storage/session_manager.dart';
-import '../../core/theme/app_theme.dart';
 import '../../data/api/linspirer_api.dart';
 import '../../data/models/linspirer.dart';
 import '../../shared/widgets/common.dart';
@@ -583,6 +582,7 @@ class _LinspirerAppCardState extends State<_LinspirerAppCard> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: Padding(
@@ -595,17 +595,17 @@ class _LinspirerAppCardState extends State<_LinspirerAppCard> {
                 width: 48,
                 height: 48,
                 child: _icon.isEmpty
-                    ? const ColoredBox(
-                        color: AppColors.field,
-                        child: Icon(Icons.android),
+                    ? ColoredBox(
+                        color: scheme.surfaceContainerHighest,
+                        child: const Icon(Icons.android),
                       )
                     : CachedNetworkImage(
                         imageUrl: LinspirerApi.proxyUrl(_icon),
                         cacheManager: ZyImageCacheManager.instance,
                         fit: BoxFit.contain,
-                        errorWidget: (_, __, ___) => const ColoredBox(
-                          color: AppColors.field,
-                          child: Icon(Icons.android),
+                        errorWidget: (_, __, ___) => ColoredBox(
+                          color: scheme.surfaceContainerHighest,
+                          child: const Icon(Icons.android),
                         ),
                       ),
               ),

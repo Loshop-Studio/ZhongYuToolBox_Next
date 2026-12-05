@@ -40,11 +40,15 @@ class MistakeItemV2 {
   final Map<String, dynamic> raw;
 
   bool get isCustom => source == null || source!.isEmpty;
-  String get displayTitle => (source?.trim().isNotEmpty ?? false)
-      ? source!.trim()
-      : (title?.trim().isNotEmpty ?? false)
-      ? title!.trim()
-      : '自定义错题';
+
+  /// 列表标题：title 优先，没有 title 时回退到 source。
+  String get displayTitle {
+    final t = title?.trim() ?? '';
+    if (t.isNotEmpty) return t;
+    final s = source?.trim() ?? '';
+    if (s.isNotEmpty) return s;
+    return '自定义错题';
+  }
 
   factory MistakeItemV2.fromJson(Map<String, dynamic> json) => MistakeItemV2(
     id: (json['id'] ?? '').toString(),

@@ -1,0 +1,40 @@
+{
+  "name": "zytb-plugin-template",
+  "version": "1.0.0",
+  "private": true,
+  "description": "中育工具箱 JS 插件模板（普通 npm 包 + esbuild 单文件）",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "pack": "npm run build && dart run ../../tool/plugin_pack.dart ."
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.2"
+  },
+  "peerDependencies": {
+    "zytb-plugin": "*"
+  },
+  "zytb": {
+    "id": "com.example.template",
+    "bundle": "esbuild",
+    "entry": "dist/index.js",
+    "pages": [
+      {
+        "id": "home",
+        "title": "插件模板",
+        "entry": "dist/index.js",
+        "export": "Home"
+      }
+    ],
+    "actions": [
+      {
+        "id": "open",
+        "posId": "Homepage:Menu",
+        "label": "插件模板",
+        "icon": "extension",
+        "pageId": "home",
+        "order": 100
+      }
+    ]
+  }
+}
