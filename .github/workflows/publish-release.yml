@@ -69,6 +69,7 @@ jobs:
           path: |
             zhongyu-toolbox-windows-v*.zip
             zhongyu-toolbox-windows-v*-setup.exe
+          retention-days: 1
           if-no-files-found: error
 
   android:
@@ -115,6 +116,7 @@ jobs:
         with:
           name: android-release
           path: zhongyu-toolbox-android-v*.apk
+          retention-days: 1
           if-no-files-found: error
 
   ios-unsigned:
@@ -156,6 +158,7 @@ jobs:
         with:
           name: ios-unsigned-release
           path: zhongyu-toolbox-ios-v*-unsigned.ipa
+          retention-days: 1
           if-no-files-found: error
 
   macos:
@@ -188,6 +191,7 @@ jobs:
         with:
           name: macos-release
           path: zhongyu-toolbox-macos-v*.zip
+          retention-days: 1
           if-no-files-found: error
 
   release:
@@ -219,6 +223,94 @@ jobs:
           fi
           gh release upload "$tag" dist/* --clobber
 
+  # Windows 增量更新包：只含相对「上一个 stable」有变化的文件 + manifest.json（含删除清单）。
+  # 更老的客户端由客户端回退到全量包。
+  delta:
+    runs-on: ubuntu-latest
+    needs:
+      - release
+      - windows
+    outputs:
+      skip: ${{ steps.build.outputs.skip }}
+      prev: ${{ steps.build.outputs.prev }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: dist-new
+      - name: Build Windows update package
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)
+          newzip=$(ls dist-new/zhongyu-toolbox-windows-v*.zip | grep -v -- '-update' | head -n1)
+          test -n "$newzip"
+
+          prev_tag=""
+          for t in $(gh release list --exclude-drafts --limit 30 --json tagName --jq '.[].tagName'); do
+            if [ "$t" != "v${version}" ]; then prev_tag="$t"; break; fi
+          done
+          if [ -z "$prev_tag" ]; then
+            echo "没有上一个 stable，跳过增量包"
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          prev_version=${prev_tag#v}
+          mkdir -p prev
+          gh release download "$prev_tag" --pattern 'zhongyu-toolbox-windows-v*.zip' --dir prev
+          prevzip=$(ls prev/zhongyu-toolbox-windows-v*.zip | grep -v -- '-update' | head -n1)
+          test -n "$prevzip"
+
+          rm -rf old new && mkdir -p old new
+          unzip -q "$prevzip" -d old
+          unzip -q "$newzip" -d new
+
+          node - "$prev_version" "$version" <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const crypto = require('node:crypto');
+
+          const [from, to] = process.argv.slice(2);
+          const walk = (dir, base = '', out = new Map()) => {
+            for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+              const rel = base ? `${base}/${e.name}` : e.name;
+              const full = path.join(dir, e.name);
+              if (e.isDirectory()) walk(full, rel, out);
+              else out.set(rel, crypto.createHash('sha256').update(fs.readFileSync(full)).digest('hex'));
+            }
+            return out;
+          };
+          const oldFiles = walk('old');
+          const newFiles = walk('new');
+          const changed = [...newFiles].filter(([rel, hash]) => oldFiles.get(rel) !== hash).map(([rel]) => rel);
+          const removed = [...oldFiles.keys()].filter((rel) => !newFiles.has(rel));
+
+          fs.writeFileSync('changed.txt', changed.map((r) => r + '\n').join(''));
+          fs.writeFileSync('manifest.json', JSON.stringify({ from, to, removed }, null, 2));
+          console.log(`changed=${changed.length} removed=${removed.length}`);
+          NODE
+
+          if [ ! -s changed.txt ]; then
+            echo "没有文件变化，跳过增量包"
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          cp manifest.json new/manifest.json
+          ( cd new && { cat ../changed.txt; echo manifest.json; } | zip -q -X "../zhongyu-toolbox-windows-v${version}-update.zip" -@ )
+          ls -lh "zhongyu-toolbox-windows-v${version}-update.zip"
+          echo "skip=0" >> "$GITHUB_OUTPUT"
+          echo "prev=${prev_version}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.build.outputs.skip == '0'
+        with:
+          name: windows-delta
+          path: zhongyu-toolbox-windows-v*-update.zip
+          retention-days: 1
+          if-no-files-found: error
+
   # 先把站点发出去：这一步的下载链接指向 GitHub Releases，版本页立刻可用。
   homepage-initial:
     runs-on: ubuntu-latest
@@ -238,6 +330,7 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       - release
+      - delta
     permissions:
       contents: read
     outputs:
@@ -353,3 +446,31 @@ jobs:
       - uses: ./.github/actions/publish-site
         with:
           releases-root: https://git.loshop.com.cn/LoshopStudio/ToolboxRelease
+
+  # 发版完成后把版本上报给 TBT API，客户端据此检查更新。
+  # 需要仓库 Secret：TB_ACTION_SECRET（= TBT 后台 secret_action）。
+  report-to-tbtapi:
+    runs-on: ubuntu-latest
+    needs:
+      - gitea
+      - delta
+    env:
+      TB_ACTION_SECRET: ${{ secrets.TB_ACTION_SECRET }}
+      GITEA_BASE: https://git.loshop.com.cn/LoshopStudio/ToolboxRelease
+      PREV_VERSION: ${{ needs.delta.outputs.prev }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Report stable version to TBT API
+        if: env.TB_ACTION_SECRET != ''
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)
+          test -n "$version"
+          TAG="v${version}" node tool/report_stable.mjs
+      - name: Missing secret notice
+        if: env.TB_ACTION_SECRET == ''
+        run: echo "::warning::未配置 TB_ACTION_SECRET，跳过版本上报（客户端将看不到这个版本）"

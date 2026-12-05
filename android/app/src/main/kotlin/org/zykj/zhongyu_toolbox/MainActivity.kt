@@ -6,19 +6,27 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     companion object {
         private const val MCP_CHANNEL = "cn.com.loshop.zhongyu_toolbox/mcp_foreground"
         private const val VIDEO_CHANNEL = "cn.com.loshop.zhongyu_toolbox/video"
+        private const val APP_CHANNEL = "zhongyu_toolbox/app"
         private const val NOTIFICATION_REQUEST_CODE = 9301
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        RuntimeInfoBridge.register(
+            flutterEngine.dartExecutor.binaryMessenger,
+            this,
+        )
+        PluginHostBridge.init(this, flutterEngine)
         val videoChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             VIDEO_CHANNEL,
@@ -26,6 +34,19 @@ class MainActivity : FlutterActivity() {
         val videoBridge = VideoBoardBridge(videoChannel)
         videoChannel.setMethodCallHandler { call, result ->
             videoBridge.handle(call, result)
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            APP_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "installApk" -> {
+                    val path = call.argument<String>("path") ?: ""
+                    result.success(installApk(path))
+                }
+
+                else -> result.notImplemented()
+            }
         }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -103,8 +124,7 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun requestOverlayPermission(): Boolean {
-        if (Settings.canDrawOverlays(this)) return true
+    private fun requestOverlayPermission(): Boolean {        if (Settings.canDrawOverlays(this)) return true
         return try {
             val intent = Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -127,4 +147,24 @@ class MainActivity : FlutterActivity() {
             }
         }
     }
+
+    /// 拉起系统安装器安装已下载的 APK（走 FileProvider，适配 Android 7+）
+    private fun installApk(path: String): Boolean {
+        if (path.isEmpty()) return false
+        val file = File(path)
+        if (!file.exists()) return false
+        return try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
 }
+

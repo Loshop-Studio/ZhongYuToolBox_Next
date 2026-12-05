@@ -5,6 +5,20 @@ class AppConfig {
   static const String appName = '中育Toolbox';
   static const String appVersion = '9.9.9';
 
+  /// 更新通道：stable / dev（由构建参数注入，运行时不可切换）
+  static const String channel = String.fromEnvironment(
+    'TB_CHANNEL',
+    defaultValue: 'stable',
+  );
+
+  static bool get isDev => channel == 'dev';
+
+  /// 界面上显示的名称：dev 构建叫 Toolbox Dev
+  static String get brandName => isDev ? 'Toolbox Dev' : appName;
+
+  /// 官网下载页（iOS / macOS 无法自助更新时跳转）
+  static const String downloadPage = 'https://zytb.loshop.com.cn';
+
   /// 学校发现网关
   static const String discoveryBase =
       'https://hagateway.zykj.org/api/discovery';

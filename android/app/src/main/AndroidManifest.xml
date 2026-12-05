@@ -5,6 +5,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <uses-permission android:name="cn.com.loshop.zhongyu_toolbox.pluginhost.permission.BIND_HOST"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <queries>
+        <package android:name="cn.com.loshop.zhongyu_toolbox.pluginhost"/>
+    </queries>
     <application
         android:label="中育Toolbox"
         android:name="${applicationName}"
@@ -48,6 +53,16 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Local MCP server for AI clients" />
         </service>
+        <!-- 应用内更新：把下载好的 APK 交给系统安装器（Android 7+ 走 FileProvider） -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
@@ -61,3 +76,4 @@
         </intent>
     </queries>
 </manifest>
+

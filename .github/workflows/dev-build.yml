@@ -1,0 +1,198 @@
+name: Dev build
+
+# 每次 push 到 dev 就编一个「Toolbox Dev」：Windows + Android 各一份，
+# 版本号 YY.MM.DD.hh.mm，直接分片传到 TBT API（不上 Gitea、不发 Release）。
+# 契约见 docs/v2-refactor-plan.md §6.2。
+
+on:
+  push:
+    branches:
+      - dev
+    paths-ignore:
+      - 'docs/**'
+      - 'site/**'
+      - '**.md'
+  workflow_dispatch:
+
+concurrency:
+  group: dev-build
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.38.7'
+  TB_API: https://tbapi.loshop.com.cn
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      semver: ${{ steps.meta.outputs.semver }}
+      code: ${{ steps.meta.outputs.code }}
+      changelog: ${{ steps.meta.outputs.changelog }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        run: |
+          set -euo pipefail
+          # YY.MM.DD.hh.mm（北京时间）
+          now=$(TZ=Asia/Shanghai date '+%y.%m.%d.%H.%M')
+          yy=${now:0:2}
+          # Android versionCode 上限 2.1e9：去掉年份十位，得到 9 位 YMMDDHHmm
+          code="$(printf '%d' "$((10#$yy % 10))")$(echo "${now:3}" | tr -d '.')"
+          # pubspec 只接受三段 semver，展示版本走 AppConfig
+          semver="${now:0:2}.${now:3:2}.${now:6:2}"
+          changelog=$(git log -1 --pretty=%s)
+          echo "version=$now" >> "$GITHUB_OUTPUT"
+          echo "semver=$semver" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "changelog=$changelog" >> "$GITHUB_OUTPUT"
+          echo "dev version: $now  semver: $semver  code: $code"
+
+  windows:
+    runs-on: windows-latest
+    needs: meta
+    env:
+      TB_ACTION_SECRET: ${{ secrets.TB_ACTION_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Apply dev identity and version
+        shell: pwsh
+        env:
+          DEV_VERSION: ${{ needs.meta.outputs.version }}
+          DEV_SEMVER: ${{ needs.meta.outputs.semver }}
+          DEV_CODE: ${{ needs.meta.outputs.code }}
+        run: |
+          $p = Get-Content pubspec.yaml -Raw
+          $p = [regex]::Replace($p, '(?m)^version:.*$', "version: $env:DEV_SEMVER+$env:DEV_CODE")
+          Set-Content pubspec.yaml $p -NoNewline
+
+          $c = Get-Content lib/core/config/app_config.dart -Raw
+          $c = [regex]::Replace($c, "static const String appVersion = '[^']+';", "static const String appVersion = '$env:DEV_VERSION';")
+          Set-Content lib/core/config/app_config.dart $c -NoNewline
+
+          # 原生侧名称：窗口标题 + 托盘 + 资源信息
+          (Get-Content windows/runner/main.cpp -Raw).Replace('L"\u4E2D\u80B2Toolbox"', 'L"Toolbox Dev"') | Set-Content windows/runner/main.cpp -NoNewline
+          (Get-Content windows/runner/flutter_window.cpp -Raw).Replace('中育Toolbox', 'Toolbox Dev') | Set-Content windows/runner/flutter_window.cpp -NoNewline
+          (Get-Content windows/runner/tray_icon.cpp -Raw).Replace('中育Toolbox', 'Toolbox Dev') | Set-Content windows/runner/tray_icon.cpp -NoNewline
+          (Get-Content windows/runner/Runner.rc -Raw).Replace('"zhongyu_toolbox"', '"Toolbox Dev"') | Set-Content windows/runner/Runner.rc -NoNewline
+      - run: flutter pub get
+      - run: flutter build windows --release --no-tree-shake-icons --dart-define=TB_CHANNEL=dev --dart-define=TB_SIGN_SECRET=${{ secrets.TB_CLIENT_SECRET }}
+      - name: Package Windows dev build
+        shell: pwsh
+        env:
+          DEV_VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          $releaseDir = Join-Path $PWD 'build/windows/x64/runner/Release'
+          cmake -S windows -B build/windows/x64 -G 'Visual Studio 17 2022' -A x64 -DCMAKE_INSTALL_PREFIX="$releaseDir"
+          cmake --build build/windows/x64 --config Release --target INSTALL
+          Compress-Archive -Path "$releaseDir/*" -DestinationPath "Toolbox-Dev-win-$env:DEV_VERSION.zip"
+
+          choco install innosetup --yes --no-progress
+          New-Item -ItemType Directory -Force -Path 'build/installer' | Out-Null
+          # 由正式 iss 派生出 dev 版：换 AppId / 名称 / 输出名，其它保持一致
+          $iss = Get-Content installer/zytb.iss -Raw
+          $iss = $iss.Replace('#define MyAppName "中育ToolBox"', '#define MyAppName "Toolbox Dev"')
+          $iss = $iss.Replace('AppId={{4E33075F-2B2A-4A0A-A973-DA832346F284}}', 'AppId={{8C1D7E52-9F3B-4A6E-B2C8-6D5E9A4F7B31}}')
+          $iss = $iss.Replace('OutputBaseFilename=zhongyu-toolbox-windows-v{#MyAppVersion}-setup', 'OutputBaseFilename=Toolbox-Dev-win-{#MyAppVersion}-setup')
+          $iss = $iss.Replace('AppPublisher={#MyAppPublisher}', "AppPublisher={#MyAppPublisher}`r`nAppVerName=Toolbox Dev {#MyAppVersion}")
+          Set-Content installer/zytb_dev.iss $iss -NoNewline
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$env:DEV_VERSION" "installer\zytb_dev.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compiler failed with exit code $LASTEXITCODE" }
+          Copy-Item "build/installer/Toolbox-Dev-win-$env:DEV_VERSION-setup.exe" "Toolbox-Dev-win-$env:DEV_VERSION-setup.exe"
+      - name: Push to TBT API
+        if: env.TB_ACTION_SECRET != ''
+        shell: pwsh
+        env:
+          DEV_VERSION: ${{ needs.meta.outputs.version }}
+          DEV_CHANGELOG: ${{ needs.meta.outputs.changelog }}
+        run: |
+          node tool/push_dev.mjs --platform win --version $env:DEV_VERSION `
+            --file "Toolbox-Dev-win-$env:DEV_VERSION.zip" --changelog $env:DEV_CHANGELOG
+      - name: Missing secret notice
+        if: env.TB_ACTION_SECRET == ''
+        run: echo "::warning::未配置 TB_ACTION_SECRET，dev 包没有上传到 TBT API"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dev-win
+          path: |
+            Toolbox-Dev-win-*.zip
+            Toolbox-Dev-win-*-setup.exe
+          retention-days: 1
+
+  android:
+    runs-on: ubuntu-latest
+    needs: meta
+    env:
+      TB_ACTION_SECRET: ${{ secrets.TB_ACTION_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Configure Android signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "::warning::没有配置签名密钥，dev 包将使用 debug 签名"
+            exit 0
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/upload-keystore.jks
+          cat > android/key.properties <<EOF
+          storeFile=upload-keystore.jks
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          keyPassword=$ANDROID_KEY_PASSWORD
+          EOF
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Apply dev identity and version
+        shell: bash
+        env:
+          DEV_VERSION: ${{ needs.meta.outputs.version }}
+          DEV_SEMVER: ${{ needs.meta.outputs.semver }}
+          DEV_CODE: ${{ needs.meta.outputs.code }}
+        run: |
+          set -euo pipefail
+          sed -i "s/^version:.*/version: ${DEV_SEMVER}+${DEV_CODE}/" pubspec.yaml
+          sed -i "s/static const String appVersion = '[^']*';/static const String appVersion = '${DEV_VERSION}';/" lib/core/config/app_config.dart
+          sed -i 's/applicationId = "cn.com.loshop.zhongyu_toolbox"/applicationId = "cn.com.loshop.tbdev"/' android/app/build.gradle.kts
+          sed -i 's/android:label="中育Toolbox"/android:label="Toolbox Dev"/' android/app/src/main/AndroidManifest.xml
+      - run: flutter pub get
+      - run: flutter build apk --release --no-tree-shake-icons --dart-define=TB_CHANNEL=dev --dart-define=TB_SIGN_SECRET=${{ secrets.TB_CLIENT_SECRET }}
+      - name: Name APK and push
+        if: env.TB_ACTION_SECRET != ''
+        env:
+          DEV_VERSION: ${{ needs.meta.outputs.version }}
+          DEV_CHANGELOG: ${{ needs.meta.outputs.changelog }}
+        run: |
+          set -euo pipefail
+          cp build/app/outputs/flutter-apk/app-release.apk "Toolbox-Dev-android-${DEV_VERSION}.apk"
+          node tool/push_dev.mjs --platform android --version "$DEV_VERSION" \
+            --file "Toolbox-Dev-android-${DEV_VERSION}.apk" --changelog "$DEV_CHANGELOG"
+      - name: Missing secret notice
+        if: env.TB_ACTION_SECRET == ''
+        run: echo "::warning::未配置 TB_ACTION_SECRET，dev 包没有上传到 TBT API"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dev-android
+          path: Toolbox-Dev-android-*.apk
+          retention-days: 1

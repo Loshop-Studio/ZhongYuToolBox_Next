@@ -6,9 +6,11 @@ import 'package:flutter/foundation.dart';
 import '../../data/models/account.dart';
 import '../../data/models/session.dart';
 import '../config/app_config.dart';
+import '../plugins/plugin_manager.dart';
+import '../plugins/plugin_models.dart';
 import '../network/api_client.dart';
 import '../network/api_exception.dart';
-import '../../data/api/track_api.dart';
+import '../../data/api/tb_api.dart';
 import 'local_store.dart';
 
 /// 账号与会话管理（复刻 src/stores/auth.ts，并扩展为多账号）
@@ -27,6 +29,10 @@ class SessionManager extends ChangeNotifier {
   String? _lastError;
   String? _blockMessage;
 
+  /// TB 令牌（10 分钟有效，懒获取）
+  String _tbToken = '';
+  DateTime? _tbTokenExpire;
+
   Timer? _refreshTimer;
   Future<bool>? _recovering;
 
@@ -38,8 +44,11 @@ class SessionManager extends ChangeNotifier {
   bool get isLoggedIn => session.isTokenValid;
   bool get hasAccounts => accounts.isNotEmpty;
 
-  /// 命中封禁时的全屏提示文案（null 表示未封禁）
+  /// 命中封禁时的全屏提示文案（新版本不再有封禁，保留字段兼容旧调用）
   String? get blockMessage => _blockMessage;
+
+  /// 当前 TB 令牌（可能为空）
+  String get tbToken => _tbToken;
 
   String get displayName {
     if (session.displayName.isNotEmpty) return session.displayName;
@@ -235,8 +244,10 @@ class SessionManager extends ChangeNotifier {
         newAccount.id,
       );
 
-      // 登录上报 + 封禁检查（每天最多一次；上报失败不影响主流程）
-      await _reportLoginDaily();
+      // 使用上报（每天最多一次；上报失败不影响主流程，也不再做封禁判定）
+      await _logUsageDaily();
+      // 顺手换一个 TB 令牌，供「使用时长 / 问题反馈」使用（失败不影响登录）
+      unawaited(ensureTbToken());
 
       _lastError = null;
       startAutoRefresh();
@@ -254,21 +265,17 @@ class SessionManager extends ChangeNotifier {
   /// 因此「只要用户当天用了 App」就会在登录成功时上报一次，且每天不超过一次。
   static const String _kLastLoginReport = 'zy_last_login_report';
 
-  Future<void> _reportLoginDaily() async {
+  Future<void> _logUsageDaily() async {
     final account = currentAccount;
     if (account == null) return;
     final today = _todayKey();
     if (LocalStore.instance.getString(_kLastLoginReport) == today) return;
     try {
-      final ban = await TrackApi.reportLogin(
-        account.schoolCode,
-        account.userName,
+      await TbApi.logUsage(
+        code: account.schoolCode,
+        username: account.userName,
+        userId: session.userId,
       );
-      if (ban.banned) {
-        _blockMessage =
-            '${ban.message ?? '该账号已被管理员封禁'}'
-            '\n\n如确认有误，请加 QQ 群 ${AppConfig.supportQqGroup}';
-      }
       await LocalStore.instance.setString(_kLastLoginReport, today);
     } catch (_) {
       /* 上报失败不影响主流程 */
@@ -279,6 +286,44 @@ class SessionManager extends ChangeNotifier {
     final n = DateTime.now();
     return '${n.year}-${n.month.toString().padLeft(2, '0')}-'
         '${n.day.toString().padLeft(2, '0')}';
+  }
+
+  /// 用当前中育令牌换 TB 令牌（10 分钟），失败返回空串。
+  Future<String> ensureTbToken() async {
+    final account = currentAccount;
+    if (account == null) return '';
+    if (_tbToken.isNotEmpty &&
+        _tbTokenExpire != null &&
+        DateTime.now().isBefore(_tbTokenExpire!)) {
+      return _tbToken;
+    }
+    final zyToken = session.token;
+    if (zyToken.isEmpty) return '';
+    try {
+      final data = await TbApi.getTbToken(
+        code: account.schoolCode,
+        zytoken: zyToken,
+      );
+      _tbToken = (data['tbtoken'] ?? '').toString();
+      final seconds = (data['expiresIn'] as num?)?.toInt() ?? 600;
+      _tbTokenExpire = DateTime.now().add(
+        Duration(seconds: seconds > 60 ? seconds - 60 : seconds),
+      );
+      return _tbToken;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// 我的账号信息（使用总时长等）；拿不到令牌或请求失败返回 null。
+  Future<Map<String, dynamic>?> fetchTbInfo() async {
+    final token = await ensureTbToken();
+    if (token.isEmpty) return null;
+    try {
+      return await TbApi.getTbInfo(token);
+    } catch (_) {
+      return null;
+    }
   }
 
   String _resolveSchoolName({
@@ -338,6 +383,124 @@ class SessionManager extends ChangeNotifier {
       notifyListeners();
       return false;
     }
+  }
+
+  /// 用插件登录提供方创建账号，并直接写入主账号列表/会话。
+  Future<Account> loginWithProvider(
+    RegisteredPluginProvider registration, {
+    Map<String, Object?> input = const <String, Object?>{},
+  }) async {
+    _setBusy(true, '正在登录插件账号…');
+    try {
+      final auth = await PluginManager.instance.requestAuth(registration, input);
+      final token = (auth['token'] ?? '').toString();
+      if (token.isEmpty) throw ApiException('插件没有返回 token');
+      final now = DateTime.now();
+      final displayName =
+          (auth['displayName'] ?? auth['userName'] ?? registration.provider.name)
+              .toString();
+      session
+        ..clear()
+        ..token = token
+        ..apiBaseUrl = (auth['apiBaseUrl'] ?? '').toString()
+        ..webServer = ''
+        ..userName = (auth['userName'] ?? registration.provider.name).toString()
+        ..realName = displayName
+        ..userId = (auth['userId'] ?? '').toString()
+        ..schoolCode = 'plugin:${registration.plugin.manifest.id}'
+        ..schoolName = registration.provider.name
+        ..tokenExpire = now.add(const Duration(hours: 1));
+
+      final account = Account(
+        schoolCode: session.schoolCode,
+        schoolName: session.schoolName,
+        userName: session.userName,
+        password: '',
+        apiBaseUrl: session.apiBaseUrl,
+        realName: session.realName,
+        userId: session.userId,
+        providerPluginId: registration.plugin.manifest.id,
+        providerId: registration.provider.id,
+        providerInput: Map<String, Object?>.from(input),
+        lastLoginAt: now,
+      );
+      final index = accounts.indexWhere((item) => item.id == account.id);
+      if (index >= 0) {
+        accounts[index] = account;
+      } else {
+        accounts = [account, ...accounts];
+      }
+      currentAccount = account;
+      await _persistAccounts();
+      await _persistSession();
+      startAutoRefresh();
+      notifyListeners();
+      return account;
+    } catch (error) {
+      _lastError = errorText(error);
+      notifyListeners();
+      rethrow;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  /// 重新向插件要 token/apiHost，并更新当前会话。
+  Future<bool> refreshPluginAccount(Account account) async {
+    if (!account.isPluginProvider) return false;
+    final registration = PluginManager.instance.authProviders
+        .where(
+          (item) =>
+              item.plugin.manifest.id == account.providerPluginId &&
+              item.provider.id == account.providerId,
+        )
+        .firstOrNull;
+    if (registration == null) {
+      _lastError = '插件或登录提供方已不存在';
+      notifyListeners();
+      return false;
+    }
+    try {
+      final auth = await PluginManager.instance.requestAuth(
+        registration,
+        account.providerInput,
+      );
+      final token = (auth['token'] ?? '').toString();
+      if (token.isEmpty) throw ApiException('插件没有返回 token');
+      final displayName =
+          (auth['displayName'] ?? auth['userName'] ?? account.displayName)
+              .toString();
+      final updated = account.copyWith(
+        realName: displayName,
+        userId: (auth['userId'] ?? account.userId).toString(),
+      );
+      final index = accounts.indexWhere((item) => item.id == account.id);
+      if (index >= 0) {
+        accounts[index] = updated;
+      }
+      if (currentAccount?.id == account.id) {
+        currentAccount = updated;
+        session
+          ..token = token
+          ..apiBaseUrl = (auth['apiBaseUrl'] ?? session.apiBaseUrl).toString()
+          ..realName = displayName
+          ..userId = updated.userId
+          ..tokenExpire = DateTime.now().add(const Duration(hours: 1));
+        await _persistSession();
+      }
+      await _persistAccounts();
+      startAutoRefresh();
+      notifyListeners();
+      return true;
+    } catch (error) {
+      _lastError = errorText(error);
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> _autoLoginPlugin(Account account) async {
+    return refreshPluginAccount(account);
   }
 
   Future<bool> switchAccount(Account account) async {
@@ -495,3 +658,4 @@ class SessionManager extends ChangeNotifier {
     notifyListeners();
   }
 }
+

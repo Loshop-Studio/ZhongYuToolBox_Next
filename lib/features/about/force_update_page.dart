@@ -1,16 +1,20 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config/app_config.dart';
+import '../../data/api/tb_api.dart';
+import 'update_prompt.dart';
 
-/// 强制更新信息载体：服务器版本号与更新说明。
+/// 强制更新信息载体：服务器版本号、更新说明，以及（可选）可下载的资源。
 class ForceUpdateInfo {
-  const ForceUpdateInfo(this.version, this.message);
+  const ForceUpdateInfo(this.version, this.message, {this.result});
+
   final String version;
   final String message;
+  final TbUpdateResult? result;
 }
 
-/// 强制更新页：检测到新版本后全屏拦截，不可返回或关闭，只能前往项目主页查看。
+/// 强制更新页：管理端标记「强制更新」时全屏拦截，不可返回或关闭。
+/// 下载失败时必须留「重试」和「前往官网」两个出口，避免把用户锁死。
 class ForceUpdatePage extends StatelessWidget {
   const ForceUpdatePage({required this.info, super.key});
 
@@ -62,18 +66,23 @@ class ForceUpdatePage extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: 24),
-                    FilledButton.icon(
-                      onPressed: () async {
-                        final uri = Uri.tryParse(AppConfig.projectUrl);
-                        if (uri != null && await canLaunchUrl(uri)) {
-                          await launchUrl(
-                            uri,
-                            mode: LaunchMode.externalApplication,
-                          );
-                        }
-                      },
-                      icon: const Icon(Icons.open_in_new),
-                      label: const Text('前往项目主页查看新版本'),
+                    if (info.result != null) ...[
+                      FilledButton.icon(
+                        onPressed: () =>
+                            UpdatePrompt.apply(context, info.result!),
+                        icon: const Icon(Icons.download),
+                        label: const Text('下载更新'),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: () =>
+                            UpdatePrompt.apply(context, info.result!),
+                        child: const Text('重试'),
+                      ),
+                    ],
+                    TextButton(
+                      onPressed: UpdatePrompt.openDownloadPage,
+                      child: const Text('前往官网下载'),
                     ),
                   ],
                 ),

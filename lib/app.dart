@@ -7,17 +7,19 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/config/app_config.dart';
 import 'core/mcp/mcp_navigation.dart';
 import 'core/mcp/mcp_service.dart';
+import 'core/network/proxy_settings.dart';
 import 'core/plugins/plugin_manager.dart';
 import 'core/storage/session_manager.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_prefs.dart';
 import 'core/web/app_webview_environment.dart';
 import 'core/web/webview_prefs.dart';
-import 'data/api/track_api.dart';
+import 'data/api/tb_api.dart';
 import 'features/about/force_update_page.dart';
 import 'features/auth/block_page.dart';
 import 'features/resources/cloud_note_text_font.dart';
 import 'router.dart';
+import 'core/plugins/runtime/plugin_injection_host.dart';
 
 class ZhongYuApp extends StatefulWidget {
   const ZhongYuApp({super.key});
@@ -62,6 +64,8 @@ class _ZhongYuAppState extends State<ZhongYuApp> {
 
     final session = SessionManager.instance;
     await session.bootstrap();
+    // 代理配置要早于任何接口请求读取，登录页 / 首页请求才会走代理。
+    await ProxySettings.instance.init();
     await ThemePrefs.instance.init();
     await WebViewPrefs.instance.init();
     await PluginManager.instance.init();
@@ -86,23 +90,17 @@ class _ZhongYuAppState extends State<ZhongYuApp> {
       debugPrint('[MCP] 初始化失败: $error');
     }
 
-    // 启动强制更新检测：仅用 electron 渠道（Flutter 端共用）。
-    // 接口不返回下载链接，仅用于判断是否需要强制升级。
-    // 检测失败或版本号不可解析时不拦截，保证服务异常时仍可正常使用。
+    // 启动时静默检查一次：只有管理端把该平台标记为「强制更新」时才拦截，
+    // 普通更新留给「关于」页手动检查（弹窗可「暂不」）。
+    // 检测失败不拦截，保证服务异常时仍可正常使用。
     try {
-      final data = await TrackApi.fetchVersion();
-      if (data != null) {
-        final info = data['electron'];
-        if (info is Map) {
-          final serverVersion = (info['version'] ?? '').toString();
-          if (serverVersion.isNotEmpty &&
-              _compareVersion(serverVersion, AppConfig.appVersion) == 1) {
-            _forceUpdate = ForceUpdateInfo(
-              serverVersion,
-              (info['message'] ?? '').toString(),
-            );
-          }
-        }
+      final result = await TbApi.checkUpdate(current: AppConfig.appVersion);
+      if (result.latest.hasUpdate && result.latest.force) {
+        _forceUpdate = ForceUpdateInfo(
+          result.latest.version,
+          result.latest.changelog,
+          result: result,
+        );
       }
     } catch (_) {
       /* 忽略，不拦截 */
@@ -127,7 +125,7 @@ class _ZhongYuAppState extends State<ZhongYuApp> {
     final theme = AppTheme.light(ThemePrefs.instance.seedColor);
     if (!_ready) {
       return MaterialApp(
-        title: AppConfig.appName,
+        title: AppConfig.brandName,
         debugShowCheckedModeBanner: false,
         theme: theme,
         locale: _locale,
@@ -139,7 +137,7 @@ class _ZhongYuAppState extends State<ZhongYuApp> {
     // 强制更新优先于一切：不可关闭，只能前往更新。
     if (_forceUpdate != null) {
       return MaterialApp(
-        title: AppConfig.appName,
+        title: AppConfig.brandName,
         debugShowCheckedModeBanner: false,
         theme: theme,
         locale: _locale,
@@ -154,7 +152,7 @@ class _ZhongYuAppState extends State<ZhongYuApp> {
         final block = SessionManager.instance.blockMessage;
         if (block != null) {
           return MaterialApp(
-            title: AppConfig.appName,
+            title: AppConfig.brandName,
             debugShowCheckedModeBanner: false,
             theme: theme,
             locale: _locale,
@@ -164,36 +162,18 @@ class _ZhongYuAppState extends State<ZhongYuApp> {
           );
         }
         return MaterialApp.router(
-          title: AppConfig.appName,
+          title: AppConfig.brandName,
           debugShowCheckedModeBanner: false,
           theme: theme,
           locale: _locale,
           supportedLocales: const [_locale],
           localizationsDelegates: _delegates,
           routerConfig: appRouter,
+          builder: (context, child) =>
+              PluginInjectionHost(child: child ?? const SizedBox.shrink()),
         );
       },
     );
-  }
-
-  static int? _compareVersion(String a, String b) {
-    final pa = _parseVersion(a);
-    final pb = _parseVersion(b);
-    if (pa == null || pb == null) return null;
-    for (var i = 0; i < 3; i++) {
-      if (pa[i] != pb[i]) return pa[i] > pb[i] ? 1 : -1;
-    }
-    return 0;
-  }
-
-  static List<int>? _parseVersion(String v) {
-    final m = RegExp(r'(\d+)\.(\d+)\.(\d+)').firstMatch(v.trim());
-    if (m == null) return null;
-    return <int>[
-      int.parse(m.group(1)!),
-      int.parse(m.group(2)!),
-      int.parse(m.group(3)!),
-    ];
   }
 }
 

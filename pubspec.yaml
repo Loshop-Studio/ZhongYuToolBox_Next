@@ -44,8 +44,6 @@ dependencies:
   win32_registry: ^1.1.5
   dynamic_color: 1.7.0
   flutter_colorpicker: ^1.1.0
-  flutter_eval: 0.8.2
-  dart_eval: 0.8.5
   sqlite3: ^3.5.2
   sqlite3_flutter_libs: ^0.6.0+eol
   objectbox: 5.3.2
@@ -79,6 +77,7 @@ flutter:
     - assets/icon/icon.png
     - assets/about_theme.aac
     - assets/changelog.json
+    - assets/updater/update.ps1
     - assets/blackbroad.zip
     - assets/splash/splash.png
     - assets/fonts/board/Inter-OFL.txt
@@ -93,3 +92,4 @@ flutter:
     - assets/note_template/a888b5fb-e65d-4611-a3af-1f80a0fb6ced/router.bin
     - assets/note_template/a888b5fb-e65d-4611-a3af-1f80a0fb6ced/screenshot.png
     - assets/note_template/a888b5fb-e65d-4611-a3af-1f80a0fb6ced/snapshot.bin
+

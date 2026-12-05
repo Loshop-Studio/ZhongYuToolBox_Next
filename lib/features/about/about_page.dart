@@ -4,9 +4,11 @@ import 'package:media_kit/media_kit.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config/app_config.dart';
-import '../../data/api/track_api.dart';
+import '../../core/storage/session_manager.dart';
+import '../../data/api/tb_api.dart';
 import '../../features/about/changelog.dart';
-import '../../features/about/force_update_page.dart';
+import '../../features/about/feedback_dialog.dart';
+import '../../features/about/update_prompt.dart';
 import '../../shared/widgets/common.dart';
 
 /// 关于与支持（复刻 AboutView / DonateView）
@@ -21,6 +23,8 @@ class _AboutPageState extends State<AboutPage> {
   late final Player _backgroundPlayer;
   bool _checking = false;
   String _versionMessage = '';
+  String _usageText = '点按查看';
+  bool _loadingUsage = false;
   List<String> _changelog = const <String>[];
 
   @override
@@ -30,6 +34,35 @@ class _AboutPageState extends State<AboutPage> {
     _backgroundPlayer.setPlaylistMode(PlaylistMode.loop);
     _startBackgroundMusic();
     _loadChangelog();
+    if (SessionManager.instance.isLoggedIn) {
+      _loadUsage();
+    }
+  }
+
+  Future<void> _loadUsage() async {
+    setState(() => _loadingUsage = true);
+    try {
+      final info = await SessionManager.instance.fetchTbInfo();
+      if (!mounted) return;
+      if (info == null) {
+        setState(() => _usageText = '暂时无法获取');
+        return;
+      }
+      final seconds = (info['totalSeconds'] as num?)?.toInt() ?? 0;
+      final firstSeen = (info['firstSeen'] as num?)?.toInt() ?? 0;
+      final days = Duration(seconds: seconds).inDays;
+      final hours = Duration(seconds: seconds).inHours;
+      final first = firstSeen > 0
+          ? DateTime.fromMillisecondsSinceEpoch(firstSeen)
+          : null;
+      final from = first == null
+          ? ''
+          : '自 ${first.year}-${first.month.toString().padLeft(2, '0')}-'
+                '${first.day.toString().padLeft(2, '0')} 起，';
+      setState(() => _usageText = '$from共 $days 天（$hours 小时）');
+    } finally {
+      if (mounted) setState(() => _loadingUsage = false);
+    }
   }
 
   Future<void> _startBackgroundMusic() async {
@@ -65,37 +98,20 @@ class _AboutPageState extends State<AboutPage> {
       _versionMessage = '';
     });
     try {
-      // 仅用国内 track 接口（tbapi.loshop.com.cn/api/version）。
-      // Flutter 端更新分发与 electron 桌面版共用同一个版本渠道。
-      final data = await TrackApi.fetchVersion();
-      if (data == null) {
-        setState(() => _versionMessage = '检查更新失败，请稍后重试');
-        return;
-      }
-      final info = data['electron'];
-      final serverVersion = info is Map
-          ? (info['version'] ?? '').toString()
-          : '';
-      if (serverVersion.isEmpty) {
-        setState(() => _versionMessage = '已是最新版本');
-        return;
-      }
-      final notes = info is Map ? (info['message'] ?? '').toString() : '';
-      final cmp = _compareVersion(serverVersion, AppConfig.appVersion);
-      if (cmp == null || cmp == 0) {
-        setState(() => _versionMessage = '已是最新版本 $serverVersion');
-      } else if (cmp > 0) {
-        // 发现新版本：直接接管为不可关闭的强制更新页。
-        if (mounted) {
-          await Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (_) =>
-                  ForceUpdatePage(info: ForceUpdateInfo(serverVersion, notes)),
-            ),
-          );
-        }
+      final result = await TbApi.checkUpdate(current: AppConfig.appVersion);
+      if (!mounted) return;
+      if (result.latest.hasUpdate) {
+        setState(() => _versionMessage = '发现新版本 ${result.latest.version}');
+        await UpdatePrompt.show(context, result);
       } else {
-        setState(() => _versionMessage = '当前为开发/测试版本（服务器 $serverVersion）');
+        final latest = result.latest.version.isEmpty
+            ? AppConfig.appVersion
+            : result.latest.version;
+        setState(() => _versionMessage = '已是最新版本 $latest');
+      }
+    } on TbApiException catch (error) {
+      if (mounted) {
+        setState(() => _versionMessage = '检查更新失败：${error.message}');
       }
     } catch (_) {
       if (mounted) setState(() => _versionMessage = '检查更新失败，请稍后重试');
@@ -114,26 +130,6 @@ class _AboutPageState extends State<AboutPage> {
     }
   }
 
-  static int? _compareVersion(String a, String b) {
-    final pa = _parseVersion(a);
-    final pb = _parseVersion(b);
-    if (pa == null || pb == null) return null;
-    for (var i = 0; i < 3; i++) {
-      if (pa[i] != pb[i]) return pa[i] > pb[i] ? 1 : -1;
-    }
-    return 0;
-  }
-
-  static List<int>? _parseVersion(String v) {
-    final m = RegExp(r'(\d+)\.(\d+)\.(\d+)').firstMatch(v.trim());
-    if (m == null) return null;
-    return <int>[
-      int.parse(m.group(1)!),
-      int.parse(m.group(2)!),
-      int.parse(m.group(3)!),
-    ];
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -148,10 +144,37 @@ class _AboutPageState extends State<AboutPage> {
           child: ListView(
             padding: const EdgeInsets.symmetric(vertical: 8),
             children: [
-              const ListTile(
-                leading: Icon(Icons.apps),
-                title: Text(AppConfig.appName),
+              ListTile(
+                leading: const Icon(Icons.apps),
+                title: Row(
+                  children: [
+                    Flexible(child: Text(AppConfig.brandName)),
+                    if (AppConfig.isDev) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.primaryContainer,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Text(
+                          '开发版',
+                          style: TextStyle(fontSize: 11),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
                 subtitle: Text('版本 ${AppConfig.appVersion}'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.timelapse),
+                title: const Text('使用时长'),
+                subtitle: Text(_usageText),
+                onTap: _loadingUsage ? null : _loadUsage,
               ),
               ListTile(
                 leading: const Icon(Icons.system_update_alt),
@@ -176,8 +199,14 @@ class _AboutPageState extends State<AboutPage> {
                 ),
               ),
               ListTile(
-                leading: const Icon(Icons.groups_outlined),
+                leading: const Icon(Icons.bug_report_outlined),
                 title: const Text('问题反馈'),
+                subtitle: const Text('直接提交问题与截图，我们会在后台处理'),
+                onTap: () => FeedbackDialog.show(context),
+              ),
+              ListTile(
+                leading: const Icon(Icons.groups_outlined),
+                title: const Text('交流群'),
                 subtitle: const Text('QQ 群 ${AppConfig.supportQqGroup}'),
               ),
               ListTile(

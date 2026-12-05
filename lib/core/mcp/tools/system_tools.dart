@@ -7,7 +7,7 @@ import '../../config/app_config.dart';
 import '../../crypto/zy_aes.dart';
 import '../../network/api_client.dart';
 import '../../storage/session_manager.dart';
-import '../../../data/api/track_api.dart';
+import '../../../data/api/tb_api.dart';
 import '../../mcp/mcp_navigation.dart';
 import '../../mcp/mcp_protocol.dart';
 import '../../mcp/mcp_registry.dart';
@@ -252,12 +252,19 @@ void registerSystemTools(McpToolRegistry registry) {
     mcpTool(
       name: 'tb_app_update_check',
       title: '检查客户端版本',
-      description: '读取官方版本接口（electron 渠道），返回服务端最新版本与提示。',
+      description: '调用 v2 更新接口，返回服务端最新版本、是否强制与更新说明。',
       category: '系统',
       readOnly: true,
       run: (call) async {
-        final data = await TrackApi.fetchVersion();
-        return {'currentVersion': AppConfig.appVersion, 'server': data};
+        final result = await TbApi.checkUpdate(current: AppConfig.appVersion);
+        return {
+          'currentVersion': AppConfig.appVersion,
+          'channel': result.channel,
+          'latest': result.latest.version,
+          'hasUpdate': result.latest.hasUpdate,
+          'force': result.latest.force,
+          'changelog': result.latest.changelog,
+        };
       },
     ),
   ]);
