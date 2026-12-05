@@ -472,6 +472,8 @@ jobs:
     needs:
       - gitea
       - delta
+    # delta / gitea 出问题也不能挡住版本上报：客户端靠这条记录才知道有新版本
+    if: always() && !cancelled()
     env:
       TB_ACTION_SECRET: ${{ secrets.TB_ACTION_SECRET }}
       GITEA_BASE: https://git.loshop.com.cn/LoshopStudio/ToolboxRelease
