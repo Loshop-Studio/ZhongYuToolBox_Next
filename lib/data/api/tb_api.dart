@@ -329,15 +329,21 @@ class TbApi {
     );
   }
 
-  /// 用中育令牌换 TB 令牌（10 分钟）
+  /// 用中育令牌换 TB 令牌（10 分钟）。
+  /// [server] 传客户端已解析好的学校 API 地址（后端到 hagateway 可能不通时用它兜底）。
   static Future<Map<String, dynamic>> getTbToken({
     required String code,
     required String zytoken,
+    String server = '',
   }) {
     return request(
       'POST',
       '/v2/User/GetTbToken',
-      params: {'code': code, 'zytoken': zytoken},
+      params: {
+        'code': code,
+        'zytoken': zytoken,
+        if (server.isNotEmpty) 'server': server,
+      },
     );
   }
 

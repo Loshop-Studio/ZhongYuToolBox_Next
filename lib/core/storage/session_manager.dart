@@ -312,6 +312,8 @@ class SessionManager extends ChangeNotifier {
       final data = await TbApi.getTbToken(
         code: account.schoolCode,
         zytoken: zyToken,
+        // 客户端已经把学校 API 解析好了，直接告诉后端，省掉它去 hagateway 的往返
+        server: session.apiBaseUrl,
       );
       _tbToken = (data['tbtoken'] ?? '').toString();
       final seconds = (data['expiresIn'] as num?)?.toInt() ?? 600;
