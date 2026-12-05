@@ -123,6 +123,30 @@ class TbUpdateResult {
       assets: assets,
     );
   }
+
+  /// 把资源里的相对地址补成 [base] 开头的绝对地址
+  TbUpdateResult withBaseUrl(String base) {
+    final fixed = <String, TbUpdateAsset>{};
+    assets.forEach((key, asset) {
+      if (asset.url.isEmpty || asset.url.startsWith('http')) {
+        fixed[key] = asset;
+        return;
+      }
+      fixed[key] = TbUpdateAsset(
+        url: '$base${asset.url}',
+        size: asset.size,
+        sha256: asset.sha256,
+        fromVersion: asset.fromVersion,
+        removed: asset.removed,
+      );
+    });
+    return TbUpdateResult(
+      channel: channel,
+      platform: platform,
+      latest: latest,
+      assets: fixed,
+    );
+  }
 }
 
 /// TBT API v2 客户端：所有请求带 ts / nonce / sign（HMAC-SHA256）。
@@ -373,7 +397,7 @@ class TbApi {
         if (build > 0) 'build': '$build',
       },
     );
-    return TbUpdateResult.fromJson(data);
+    return TbUpdateResult.fromJson(data).withBaseUrl(base);
   }
 
   /// 问题反馈（附件先传中育 OSS，这里只传 URL）

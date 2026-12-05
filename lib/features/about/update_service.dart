@@ -24,6 +24,10 @@ class UpdateService {
     void Function(int received, int total)? onProgress,
   }) async {
     final name = Uri.tryParse(asset.url)?.pathSegments.lastOrNull ?? 'update.bin';
+    // 兜底：相对路径补成 tbtapi 的绝对地址（服务端 dev 通道曾经只返回 /v2/…）
+    final url = asset.url.startsWith('http')
+        ? asset.url
+        : '${TbApi.base}${asset.url}';
     // 移动端用 path_provider 的缓存目录（一定在应用沙箱内，FileProvider 的
     // <cache-path> 也覆盖它）；桌面端继续用系统临时目录。
     final basePath = (Platform.isAndroid || Platform.isIOS)
@@ -41,7 +45,7 @@ class UpdateService {
         validateStatus: (status) => status != null && status < 400,
       ),
     );
-    await dio.download(asset.url, target.path, onReceiveProgress: onProgress);
+    await dio.download(url, target.path, onReceiveProgress: onProgress);
     if (asset.size > 0 && target.lengthSync() != asset.size) {
       throw TbApiException('download_incomplete', '下载不完整，请重试');
     }

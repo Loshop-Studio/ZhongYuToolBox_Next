@@ -100,7 +100,8 @@
       }
       meta.innerHTML =
         `版本 ${build.version}<br>构建 ${fmtTime(build.createdAt)}<br>${fmtSize(build.size)}`;
-      btn.href = `${API}${build.url}`;
+      // 后端已经返回绝对地址；兼容旧版返回相对路径的情况
+      btn.href = build.url.startsWith('http') ? build.url : `${API}${build.url}`;
       btn.textContent = '下载开发版';
       btn.removeAttribute('aria-disabled');
     }
