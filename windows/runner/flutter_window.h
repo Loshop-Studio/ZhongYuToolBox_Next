@@ -46,6 +46,9 @@ class FlutterWindow : public Win32Window {
   // 与 Dart 侧 AppExitCoordinator 通信的通道（zhongyu_toolbox/app）。
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> app_channel_;
 
+  // 与 Dart 侧 WebView 初始化通信的 COM 兜底通道（zhongyu_toolbox/com）。
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> com_channel_;
+
   TrayIcon tray_icon_;
   UINT taskbar_created_message_ = 0;
   bool tray_available_ = false;

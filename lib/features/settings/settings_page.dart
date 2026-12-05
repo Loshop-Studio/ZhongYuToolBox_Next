@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/config/app_config.dart';
@@ -13,11 +14,15 @@ import '../../core/storage/session_manager.dart';
 import '../../core/theme/theme_prefs.dart';
 import '../../core/web/webview_prefs.dart';
 import '../../shared/widgets/common.dart';
-import 'package:flutter_colorpicker/flutter_colorpicker.dart';
-
+import '../../shared/widgets/md3e_surfaces.dart';
+import '../../shared/widgets/user_avatar.dart';
 import '../qa/board/board_studio_flag.dart';
 import '../qa/board/video/video_tools.dart';
 
+/// 设置页：账号、外观、通用、关于四组。
+///
+/// 版式按 Material 3 Expressive：顶部一张 primaryContainer 的账号卡，
+/// 下面每组都是「标题 + 一块 26dp 圆角面板」，组内不画分隔线。
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
@@ -187,37 +192,69 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _buildThemeSection() {
     final theme = ThemePrefs.instance;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ListTile(
-          leading: const Icon(Icons.palette_outlined),
-          title: const Text('主题色'),
-          subtitle: const Text('默认跟随系统，读不到时回退蓝色'),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-          child: SegmentedButton<ThemeColorMode>(
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return Md3eSectionCard(
+      title: '外观',
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Md3eIconBadge(
+                icon: Icons.palette_outlined,
+                containerColor: scheme.secondaryContainer,
+                tint: scheme.onSecondaryContainer,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '主题色',
+                      style: textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '默认跟随系统，读不到时回退蓝色',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          SegmentedButton<ThemeColorMode>(
             segments: const [
               ButtonSegment<ThemeColorMode>(
                 value: ThemeColorMode.system,
                 label: Text('跟随系统'),
-                icon: Icon(Icons.auto_awesome_outlined),
+                icon: Icon(Icons.auto_awesome_outlined, size: 18),
               ),
               ButtonSegment<ThemeColorMode>(
                 value: ThemeColorMode.custom,
                 label: Text('自定义'),
-                icon: Icon(Icons.build_outlined),
+                icon: Icon(Icons.tune, size: 18),
               ),
             ],
             selected: {theme.mode},
+            showSelectedIcon: false,
             onSelectionChanged: (selected) => theme.setMode(selected.first),
+            style: const ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              shape: WidgetStatePropertyAll<OutlinedBorder>(StadiumBorder()),
+            ),
           ),
-        ),
-        if (theme.mode == ThemeColorMode.custom) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: Wrap(
+          if (theme.mode == ThemeColorMode.custom) ...[
+            const SizedBox(height: 18),
+            Wrap(
               spacing: 12,
               runSpacing: 12,
               children: [
@@ -237,9 +274,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ],
             ),
-          ),
+          ],
         ],
-      ],
+      ),
     );
   }
 
@@ -297,6 +334,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
         leading: BackButton(onPressed: () => Navigator.of(context).maybePop()),
@@ -305,142 +343,198 @@ class _SettingsPageState extends State<SettingsPage> {
       body: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
+          constraints: const BoxConstraints(maxWidth: 720),
           child: ListView(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
             children: [
-              ListenableBuilder(
-                listenable: SessionManager.instance,
-                builder: (context, _) {
-                  final account = SessionManager.instance.currentAccount;
-                  return ListTile(
-                    leading: const Icon(Icons.manage_accounts_outlined),
-                    title: const Text('账号管理'),
-                    subtitle: Text(
-                      account == null
-                          ? '添加、切换或退出账号'
-                          : '${account.schoolLabel} · ${account.userName}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => context.push('/settings/accounts'),
-                  );
-                },
-              ),
-              const Divider(),
+              _buildAccountHero(),
+              const SizedBox(height: 24),
               _buildThemeSection(),
-              const Divider(),
-              ListenableBuilder(
-                listenable: WebViewPrefs.instance,
-                builder: (context, _) {
-                  final prefs = WebViewPrefs.instance;
-                  return ListTile(
-                    leading: const Icon(Icons.open_in_browser),
-                    title: const Text('网页「浏览器打开」'),
-                    subtitle: Text(
-                      '在线专栏：${prefs.showArticleBrowser ? '显示' : '隐藏'}'
-                      ' · 优客畅学：${prefs.showLessonBrowser ? '显示' : '隐藏'}',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => context.push('/settings/webview'),
-                  );
-                },
-              ),
-              const Divider(),
-              ListenableBuilder(
-                listenable: ProxySettings.instance,
-                builder: (context, _) {
-                  final proxy = ProxySettings.instance;
-                  return ListTile(
-                    leading: const Icon(Icons.lan_outlined),
-                    title: const Text('代理设置'),
-                    subtitle: Text(
-                      proxy.summaryText,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => context.push('/settings/proxy'),
-                  );
-                },
-              ),
-              const Divider(),
-              ListTile(
-                leading: const Icon(Icons.menu_book_outlined),
-                title: const Text('错题本版本'),
-                subtitle: Text(
-                  _mistakeBookVersion == 'v1'
-                      ? '当前使用旧版错题本'
-                      : _mistakeBookVersion == 'v2'
-                      ? '当前使用新版错题本'
-                      : '首次打开时选择',
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: _chooseMistakeBookVersion,
-              ),
-              if (boardStudioEntryEnabled) ...[
-              const Divider(),
-              ListTile(
-                leading: const Icon(Icons.movie_filter_outlined),
-                title: const Text('视频导入工具'),
-                subtitle: Text(
-                  Platform.isIOS
-                      ? 'iOS 暂不支持视频导入'
-                      : '指定 ffmpeg / ffprobe 路径（视频导入与音轨处理）',
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: Platform.isIOS || kIsWeb ? null : _editVideoTools,
-              ),
-              ],
-              const Divider(),
-              ListTile(
-                leading: const Icon(Icons.delete_sweep_outlined),
-                title: const Text('清除图片缓存'),
-                subtitle: const Text('图库、领创图标和随身答图片'),
-                trailing: _clearingImageCache
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.chevron_right),
-                onTap: _clearingImageCache ? null : _clearImageCache,
-              ),
-              const Divider(),
-              ListTile(
-                leading: const Icon(Icons.info_outline),
-                title: const Text('版本'),
-                subtitle: const Text(AppConfig.appVersion),
-              ),
-              ListTile(
-                leading: const Icon(Icons.info_outline),
-                title: const Text('关于'),
-                subtitle: const Text('版本信息、更新日志与支持'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push('/about'),
-              ),
-              const Divider(),
-              ListTile(
-                leading: const Icon(Icons.groups_outlined),
-                title: const Text('问题反馈'),
-                subtitle: Text('QQ 群 ${AppConfig.supportQqGroup}'),
-              ),
-              FutureBuilder<String>(
-                future: LocalStore.instance.dataDirectoryPath(),
-                builder: (context, snapshot) => ListTile(
-                  leading: const Icon(Icons.folder_outlined),
-                  title: const Text('数据目录'),
-                  subtitle: Text(
-                    snapshot.data ?? '正在读取…',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+              Md3eSection(
+                title: '通用',
+                children: [
+                  ListenableBuilder(
+                    listenable: WebViewPrefs.instance,
+                    builder: (context, _) {
+                      final prefs = WebViewPrefs.instance;
+                      return Md3eTile(
+                        icon: Icons.open_in_browser,
+                        title: '网页「浏览器打开」',
+                        subtitle:
+                            '在线专栏：${prefs.showArticleBrowser ? '显示' : '隐藏'}'
+                            ' · 优客畅学：${prefs.showLessonBrowser ? '显示' : '隐藏'}',
+                        showChevron: true,
+                        onTap: () => context.push('/settings/webview'),
+                      );
+                    },
                   ),
-                ),
+                  ListenableBuilder(
+                    listenable: ProxySettings.instance,
+                    builder: (context, _) => Md3eTile(
+                      icon: Icons.lan_outlined,
+                      title: '代理设置',
+                      subtitle: ProxySettings.instance.summaryText,
+                      showChevron: true,
+                      onTap: () => context.push('/settings/proxy'),
+                    ),
+                  ),
+                  Md3eTile(
+                    icon: Icons.menu_book_outlined,
+                    title: '错题本版本',
+                    subtitle: _mistakeBookVersion == 'v1'
+                        ? '当前使用旧版错题本'
+                        : _mistakeBookVersion == 'v2'
+                        ? '当前使用新版错题本'
+                        : '首次打开时选择',
+                    showChevron: true,
+                    onTap: _chooseMistakeBookVersion,
+                  ),
+                  if (boardStudioEntryEnabled)
+                    Md3eTile(
+                      icon: Icons.movie_filter_outlined,
+                      title: '视频导入工具',
+                      subtitle: Platform.isIOS
+                          ? 'iOS 暂不支持视频导入'
+                          : '指定 ffmpeg / ffprobe 路径（视频导入与音轨处理）',
+                      showChevron: !Platform.isIOS && !kIsWeb,
+                      onTap: Platform.isIOS || kIsWeb ? null : _editVideoTools,
+                    ),
+                  Md3eTile(
+                    icon: Icons.delete_sweep_outlined,
+                    title: '清除图片缓存',
+                    subtitle: '图库、领创图标和随身答图片',
+                    tint: scheme.error,
+                    showChevron: !_clearingImageCache,
+                    trailing: _clearingImageCache
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : null,
+                    onTap: _clearingImageCache ? null : _clearImageCache,
+                  ),
+                ],
+              ),
+              Md3eSection(
+                title: '关于',
+                children: [
+                  Md3eTile(
+                    icon: Icons.info_outline,
+                    title: '关于与支持',
+                    subtitle: '版本 ${AppConfig.appVersion} · 更新日志与支持',
+                    showChevron: true,
+                    onTap: () => context.push('/about'),
+                  ),
+                  const Md3eTile(
+                    icon: Icons.group_outlined,
+                    title: '问题反馈',
+                    subtitle: 'QQ 群 ${AppConfig.supportQqGroup}',
+                  ),
+                  FutureBuilder<String>(
+                    future: LocalStore.instance.dataDirectoryPath(),
+                    builder: (context, snapshot) => Md3eTile(
+                      icon: Icons.folder_outlined,
+                      title: '数据目录',
+                      subtitle: snapshot.data ?? '正在读取…',
+                    ),
+                  ),
+                ],
+              ),
+              Text(
+                '${AppConfig.brandName} ${AppConfig.appVersion}',
+                textAlign: TextAlign.center,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  /// 顶部账号卡：primaryContainer 大色块，点按进账号管理。
+  Widget _buildAccountHero() {
+    return ListenableBuilder(
+      listenable: SessionManager.instance,
+      builder: (context, _) {
+        final scheme = Theme.of(context).colorScheme;
+        final textTheme = Theme.of(context).textTheme;
+        final session = SessionManager.instance;
+        final account = session.currentAccount;
+        final loggedIn = session.isLoggedIn;
+        final name = loggedIn ? session.displayName : '未登录';
+        final detail = loggedIn
+            ? [
+                if (session.schoolLabel.isNotEmpty) session.schoolLabel,
+                if (session.session.userName.isNotEmpty)
+                  session.session.userName,
+              ].join(' · ')
+            : '点按登录或添加账号';
+
+        return Md3ePanel(
+          color: scheme.primaryContainer,
+          padding: const EdgeInsets.fromLTRB(16, 16, 14, 16),
+          onTap: () => context.push('/settings/accounts'),
+          child: Row(
+            children: [
+              // 头像本身是 primaryContainer 底色，垫一圈 surface 才不会糊在卡片上。
+              Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: scheme.surface,
+                  shape: BoxShape.circle,
+                ),
+                child: UserAvatar(
+                  name: name,
+                  photo: loggedIn ? session.session.photo : '',
+                  apiBaseUrl: loggedIn ? session.session.apiBaseUrl : '',
+                  radius: 24,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.titleMedium?.copyWith(
+                        color: scheme.onPrimaryContainer,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      detail,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: scheme.onPrimaryContainer.withValues(
+                          alpha: 0.78,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: () => context.push('/settings/accounts'),
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  shape: const StadiumBorder(),
+                ),
+                child: Text(account == null ? '登录' : '管理'),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -464,7 +558,7 @@ class _ColorSwatch extends StatelessWidget {
     final theme = Theme.of(context);
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(24),
+      customBorder: const CircleBorder(),
       child: Container(
         width: 40,
         height: 40,

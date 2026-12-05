@@ -51,6 +51,28 @@ bool FlutterWindow::OnCreate() {
   tray_available_ = tray_icon_.Add(GetHandle(), kTrayCallbackMessage);
   taskbar_created_message_ = RegisterWindowMessageW(L"TaskbarCreated");
 
+  // Dart 侧在创建 WebView2 环境前会调用这里，确保当前平台线程已初始化 COM。
+  // 热重启或个别插件影响下平台线程的 COM 可能被反初始化，WebView2 会报
+  // CO_E_NOTINITIALIZED（-2147221008），导致整个 WebView 不可用。
+  com_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "zhongyu_toolbox/com",
+      &flutter::StandardMethodCodec::GetInstance());
+  com_channel_->SetMethodCallHandler(
+      [](const flutter::MethodCall<flutter::EncodableValue>& call,
+         std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+             result) {
+        if (call.method_name() == "ensureInitialized") {
+          HRESULT hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+          if (SUCCEEDED(hr) || hr == RPC_E_CHANGED_MODE) {
+            result->Success();
+          } else {
+            result->Error("com_init_failed", "CoInitializeEx failed");
+          }
+          return;
+        }
+        result->NotImplemented();
+      });
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });

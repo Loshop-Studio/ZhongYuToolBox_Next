@@ -13,6 +13,7 @@ import 'features/auth/add_account_page.dart';
 import 'features/auth/login_page.dart';
 import 'features/dev/develop_page.dart';
 import 'features/download/app_downloads_page.dart';
+import 'features/home/change_password_page.dart';
 import 'features/home/home_page.dart';
 import 'features/home/announcement_detail_page.dart';
 import 'features/home/message_center_page.dart';
@@ -276,6 +277,11 @@ final GoRouter appRouter = GoRouter(
       path: '/messages',
       parentNavigatorKey: rootNavigatorKey,
       builder: (_, __) => const MessageCenterPage(),
+    ),
+    GoRoute(
+      path: '/change-password',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (_, __) => const ChangePasswordPage(),
     ),
     GoRoute(
       path: '/announcement',

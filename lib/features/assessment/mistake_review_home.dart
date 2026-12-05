@@ -150,7 +150,7 @@ class MistakeReviewHomeViewState extends State<MistakeReviewHomeView> {
       onRefresh: _load,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 40),
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 96),
         children: [
           Center(
             child: ConstrainedBox(

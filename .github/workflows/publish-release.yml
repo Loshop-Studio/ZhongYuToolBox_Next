@@ -404,16 +404,65 @@ jobs:
       - name: Upload assets to Gitea
         id: upload
         if: env.GITEA_TOKEN != ''
-        timeout-minutes: 40
+        timeout-minutes: 30
+        env:
+          # 单个文件单次上传的时间上限：超过就掐掉，隔一会儿重试
+          # 实测线上 30–177MB 的包 6–23 秒就传完，1 分钟足够；卡住就说明链路有问题
+          UPLOAD_TIMEOUT_SECONDS: '60'
+          UPLOAD_ATTEMPTS: '3'
         run: |
           set -euo pipefail
           api="$GITEA_URL/api/v1/repos/$GITEA_REPO"
           auth="Authorization: token $GITEA_TOKEN"
+
+          # 上传单个文件：单次最多 UPLOAD_TIMEOUT_SECONDS 秒，失败/超时最多重试 UPLOAD_ATTEMPTS 次
+          upload_one() {
+            local f="$1" name="$2" attempt started elapsed rc code
+            for (( attempt = 1; attempt <= UPLOAD_ATTEMPTS; attempt++ )); do
+              started=$(date +%s)
+              set +e
+              code=$(curl -sS --http1.1 \
+                --max-time "$UPLOAD_TIMEOUT_SECONDS" \
+                --speed-limit 10240 --speed-time 30 \
+                -o asset.json -w '%{http_code}' -X POST -H "$auth" \
+                -F "attachment=@$f" "$api/releases/$release_id/assets?name=$name")
+              rc=$?
+              set -e
+              elapsed=$(( $(date +%s) - started ))
+
+              case "${rc}:${code}" in
+                0:201) echo "  done   $name in ${elapsed}s"; return 0 ;;
+                0:409) echo "  exists $name (${elapsed}s)"; return 0 ;;
+                0:413)
+                  echo "::error::Gitea 拒收 $name（HTTP 413）。调大 nginx 的 client_max_body_size，以及 Gitea app.ini 的 [server] UPLOAD_FILE_MAX_SIZE / [attachment] MAX_SIZE。"
+                  return 2
+                  ;;
+              esac
+
+              # 超时/断流时服务端可能其实已经收完，先查一次，避免重复上传
+              if curl -sS -H "$auth" "$api/releases/$release_id/assets" | grep -Fq "\"name\":\"$name\""; then
+                echo "  exists $name（服务端已有该附件，跳过重试）"
+                return 0
+              fi
+
+              if [ "$rc" -ne 0 ]; then
+                echo "::warning::$name 第 $attempt 次上传未成功：curl 退出码 $rc，耗时 ${elapsed}s（单次上限 ${UPLOAD_TIMEOUT_SECONDS}s）"
+              else
+                echo "::warning::$name 第 $attempt 次上传未成功：HTTP $code，耗时 ${elapsed}s"
+                cat asset.json 2>/dev/null || true
+              fi
+              if [ "$attempt" -lt "$UPLOAD_ATTEMPTS" ]; then
+                sleep $(( attempt * 10 ))
+              fi
+            done
+            echo "::error::$name 连续 ${UPLOAD_ATTEMPTS} 次上传失败，放弃"
+            return 1
+          }
+
           # Gitea 允许同名附件并存，重跑时先取已有附件名跳过。
           existing=$(curl -sS -H "$auth" "$api/releases/$release_id/assets" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).map(a=>a.name).join("\n"))}catch{}})')
           shopt -s nullglob
           # 小的先传：早点看到日志，大包失败时其余也已就位。
-          # 跨境链路偶尔抖动，--speed-limit/--speed-time 让卡死的上传自动失败而不是一直挂着。
           while IFS= read -r f; do
             name=$(basename "$f")
             size=$(du -h "$f" | cut -f1)
@@ -421,33 +470,8 @@ jobs:
               echo "exists   $name"
               continue
             fi
-            echo "upload   $name ($size)"
-            started=$(date +%s)
-            set +e
-            code=$(curl -sS --http1.1 --max-time 2400 --speed-limit 10240 --speed-time 120 \
-              -o asset.json -w '%{http_code}' -X POST -H "$auth" \
-              -F "attachment=@$f" "$api/releases/$release_id/assets?name=$name")
-            rc=$?
-            set -e
-            elapsed=$(( $(date +%s) - started ))
-            if [ "$rc" -ne 0 ]; then
-              echo "::error::上传 $name 中断（curl 退出码 $rc，${elapsed}s）"
-              cat asset.json 2>/dev/null || true
-              exit 1
-            fi
-            case "$code" in
-              201) echo "  done   $name in ${elapsed}s" ;;
-              409) echo "exists   $name" ;;
-              413)
-                echo "::error::Gitea 拒收 $name（HTTP 413）。调大 nginx 的 client_max_body_size，以及 Gitea app.ini 的 [server] UPLOAD_FILE_MAX_SIZE / [attachment] MAX_SIZE。"
-                exit 1
-                ;;
-              *)
-                echo "::error::上传 $name 失败（HTTP $code，${elapsed}s）"
-                cat asset.json
-                exit 1
-                ;;
-            esac
+            echo "upload   $name ($size；单次上限 ${UPLOAD_TIMEOUT_SECONDS}s，最多 ${UPLOAD_ATTEMPTS} 次)"
+            upload_one "$f" "$name" || exit 1
           done < <(for f in dist/*; do printf '%s\t%s\n' "$(stat -c %s "$f")" "$f"; done | sort -n | cut -f2-)
           echo "published=true" >> "$GITHUB_OUTPUT"
 

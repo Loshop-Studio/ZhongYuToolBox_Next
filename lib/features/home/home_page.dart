@@ -240,14 +240,9 @@ class _HomePageState extends State<HomePage> {
                         () => context.push('/dev'),
                       ),
                       _Entry(
-                        '关于与支持',
-                        Icons.info_outline,
-                        () => context.push('/about'),
-                      ),
-                      _Entry(
-                        '设置',
-                        Icons.settings_outlined,
-                        () => context.push('/settings'),
+                        '修改密码',
+                        Icons.lock_reset,
+                        () => context.push('/change-password'),
                       ),
                       _Entry(
                         'MCP 服务',

@@ -75,7 +75,8 @@ flutter:
         - asset: assets/fonts/board/NotoSansSC.ttf
   assets:
     - assets/icon/icon.png
-    - assets/about_theme.aac
+    - assets/icon/logo_mark.png
+    - assets/about_theme.ogg
     - assets/changelog.json
     - assets/updater/update.ps1
     - assets/blackbroad.zip

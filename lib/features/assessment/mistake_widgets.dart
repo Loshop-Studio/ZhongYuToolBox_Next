@@ -363,7 +363,7 @@ class MistakeCollectionList extends StatelessWidget {
     this.error,
     this.onRetry,
     this.onRefresh,
-    this.padding = const EdgeInsets.fromLTRB(16, 4, 16, 28),
+    this.padding = const EdgeInsets.fromLTRB(16, 4, 16, 96),
   });
 
   final List<Map<String, dynamic>> collections;

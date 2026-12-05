@@ -232,17 +232,10 @@ class _MistakeV2PageState extends State<MistakeV2Page>
   Widget build(BuildContext context) {
     final desktop = context.isDesktopLayout;
     return Scaffold(
+      extendBody: true,
       appBar: AppBar(
         leading: BackButton(onPressed: () => Navigator.of(context).maybePop()),
         title: const Text('错题本'),
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: const [
-            Tab(text: '首页'),
-            Tab(text: '所有错题'),
-            Tab(text: '错题集'),
-          ],
-        ),
         actions: [
           if (_tabIndex == 0)
             IconButton(
@@ -287,6 +280,10 @@ class _MistakeV2PageState extends State<MistakeV2Page>
                 ),
           const _CollectionsTab(),
         ],
+      ),
+      bottomNavigationBar: _MistakePillNav(
+        index: _tabIndex,
+        onSelected: (index) => _tabController.animateTo(index),
       ),
     );
   }
@@ -347,7 +344,7 @@ class _MistakeV2PageState extends State<MistakeV2Page>
     return ListView.separated(
       controller: _scrollController,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
       itemCount: _items.length + (_loadingMore ? 1 : 0),
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (context, index) {
@@ -689,7 +686,7 @@ class _MistakeCollectionItemsPageState
         Expanded(
           child: ListView.separated(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
             itemCount: _items.length,
             separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
@@ -704,6 +701,275 @@ class _MistakeCollectionItemsPageState
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 错题本底部的 M3E 胶囊导航：贴近底部、居中、选中项用色调胶囊。
+/// 错题本底部的 M3E 胶囊导航：贴近底部，选中背景像 tab 一样横向滑动。
+class _MistakePillNav extends StatefulWidget {
+  const _MistakePillNav({required this.index, required this.onSelected});
+
+  final int index;
+  final ValueChanged<int> onSelected;
+
+  @override
+  State<_MistakePillNav> createState() => _MistakePillNavState();
+}
+
+class _MistakePillNavState extends State<_MistakePillNav>
+    with SingleTickerProviderStateMixin {
+  static const List<({IconData icon, IconData activeIcon, String label})>
+  _items = [
+    (icon: Icons.home_outlined, activeIcon: Icons.home_rounded, label: '首页'),
+    (
+      icon: Icons.fact_check_outlined,
+      activeIcon: Icons.fact_check,
+      label: '所有错题',
+    ),
+    (
+      icon: Icons.folder_outlined,
+      activeIcon: Icons.folder_rounded,
+      label: '错题集',
+    ),
+  ];
+
+  final List<GlobalKey> _itemKeys = List<GlobalKey>.generate(
+    _items.length,
+    (_) => GlobalKey(),
+  );
+  final GlobalKey _stackKey = GlobalKey();
+
+  double _left = 0;
+  double _top = 0;
+  double _width = 0;
+  double _height = 0;
+  bool _measured = false;
+
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 340),
+  );
+
+  // 用带初始化器的 late final，热重载后即使 initState 不会重跑，
+  // 首次访问时也能安全初始化，避免 LateInitializationError。
+  late final Animation<double> _pulseScale = TweenSequence<double>([
+    TweenSequenceItem(
+      tween: Tween<double>(
+        begin: 1,
+        end: 1.02,
+      ).chain(CurveTween(curve: Curves.easeOutCubic)),
+      weight: 42,
+    ),
+    TweenSequenceItem(
+      tween: Tween<double>(
+        begin: 1.02,
+        end: 1,
+      ).chain(CurveTween(curve: Curves.easeOutCubic)),
+      weight: 58,
+    ),
+  ]).animate(_pulse);
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleMeasure();
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MistakePillNav oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.index != widget.index) {
+      _pulse.forward(from: 0);
+      _scheduleMeasure();
+    }
+  }
+
+  void _scheduleMeasure() {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+  }
+
+  void _measure() {
+    if (!mounted) return;
+    final stack = _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    final item =
+        _itemKeys[widget.index].currentContext?.findRenderObject()
+            as RenderBox?;
+    if (stack == null || item == null || !stack.hasSize || !item.hasSize) {
+      return;
+    }
+    final offset = item.localToGlobal(Offset.zero, ancestor: stack);
+    final left = offset.dx;
+    final top = offset.dy;
+    final width = item.size.width;
+    final height = item.size.height;
+    if (_measured &&
+        (left - _left).abs() < 0.5 &&
+        (top - _top).abs() < 0.5 &&
+        (width - _width).abs() < 0.5 &&
+        (height - _height).abs() < 0.5) {
+      return;
+    }
+    setState(() {
+      _left = left;
+      _top = top;
+      _width = width;
+      _height = height;
+      _measured = true;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    // 首次/窗口尺寸变化后重新量一次选中项的位置。
+    _scheduleMeasure();
+
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          context.isDesktopLayout ? 16 : 8,
+          4,
+          8,
+          10,
+        ),
+        child: Align(
+          alignment: context.isDesktopLayout
+              ? Alignment.centerLeft
+              : Alignment.center,
+          heightFactor: 1,
+          child: Material(
+            color: scheme.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(999),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Stack(
+                key: _stackKey,
+                children: [
+                  if (_measured)
+                    AnimatedPositioned(
+                      duration: const Duration(milliseconds: 280),
+                      curve: Curves.easeOutCubic,
+                      left: _left,
+                      top: _top,
+                      width: _width,
+                      height: _height,
+                      child: ScaleTransition(
+                        scale: _pulseScale,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: scheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                      ),
+                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < _items.length; i++)
+                        _PillNavItem(
+                          key: _itemKeys[i],
+                          icon: i == widget.index
+                              ? _items[i].activeIcon
+                              : _items[i].icon,
+                          label: _items[i].label,
+                          selected: i == widget.index,
+                          onTap: () => widget.onSelected(i),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PillNavItem extends StatelessWidget {
+  const _PillNavItem({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final foreground = selected
+        ? scheme.onPrimaryContainer
+        : scheme.onSurfaceVariant;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: ScaleTransition(
+                      scale: Tween<double>(begin: 0.86, end: 1).animate(
+                        CurvedAnimation(
+                          parent: animation,
+                          curve: Curves.easeOutBack,
+                        ),
+                      ),
+                      child: child,
+                    ),
+                  ),
+                  child: Icon(
+                    icon,
+                    key: ValueKey<IconData>(icon),
+                    size: 19,
+                    color: foreground,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                AnimatedDefaultTextStyle(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  style: (textTheme.labelMedium ?? const TextStyle()).copyWith(
+                    color: foreground,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  child: Text(label),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

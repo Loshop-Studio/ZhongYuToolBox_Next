@@ -10,7 +10,7 @@
 | ---- | --------------------------------------------------------------------------------------------------- |
 | 资源 | 顶部「云笔记 / 图库」切换；笔记目录、搜索、回收站、桌面端左右分栏；图库网格 + 大图                  |
 | 测评 | 新测评列表 → 题目（HTML）/ 概览 / 分析；右上角进入错题本                                           |
-| 主页 | 账号卡片、切换用户、未完成测评统计、功能入口、设置                                                  |
+| 主页 | 账号卡片、切换用户、未完成测评统计、功能入口（含修改密码）；设置与关于收在右上角 |
 | 学习 | 在线专栏（学科 → 专栏 → 文章 HTML）、我的收藏，顶部按钮进入优客畅学（在学课程 / 公开课程）        |
 | 问答 | 随身答（领域筛选、会话列表、会话详情、回复、提问；画板 ZIP 静态显示与录制回放；官方同款画板编辑器） |
 
@@ -104,13 +104,15 @@ iOS 需在 macOS 上 `flutter build ios`。
 - 问答提问：列表 FAB「+」→「提问」→ 选择课程并填写标题（`StudentUser/CoursesSubscribed`，仅显示 `allowQuora && state == 1` 的课程名称；桌面/平板弹窗，手机底部抽屉）→ 画板作答 → 画板 ZIP 与预览图上传 OSS（`quora_v2`）→ `Quora/CreateSession`（`courseId`、`content`、`snapshot`、`summary`）→ 打开新建会话
   - 请求头与官方学生端一致：`AppName: com.zykj.student.dialogue`、`AppVersion: 10104`
 - 问答回复：详情右下 FAB「+」→「回复」；画完板后上传 ZIP/预览图 → `Quora/AddMessage`（`content`、`sessionId`、`snapshot`）→ 刷新并定位到最新消息
-- 主页：账号卡片、未完成测评统计、功能入口（选课 / 网阅联考 / 问卷调查 / 应用下载 / 开发工具 / 关于与支持 / 设置）
+- 主页：账号卡片、未完成测评统计、功能入口（选课 / 网阅联考 / 问卷调查 / 应用下载 / 修改密码 / 开发工具 / MCP 服务）；「设置」只留在右上角 AppBar，设置页里再进「关于」，功能区不再重复放这两个入口
+- 修改密码：主页「修改密码」→ 填当前密码、新密码、确认新密码 → `POST /api/services/app/User/ChangePasswordAsync`（`{"oldPassword","password"}`；ABP 业务失败也是 HTTP 200，只能看 `success` 与 `error.message`）→ 成功后把新密码同步写回本机 `accounts.json`，自动登录与 401 恢复不会再拿旧密码；插件登录的账号不显示该表单
 - MCP 服务：主页「MCP 服务」卡片 + 管理页。内置本地 Streamable HTTP MCP 服务（JSON-RPC 2.0，令牌鉴权，仅监听 127.0.0.1），把账号、云笔记、图库、测评、错题本、专栏、优客畅学、随身答、消息、应用下载、插件等能力封装为 `tb_*` 工具；App 内所有业务 WebView 都会注册，MCP 可实时读取页面 `innerText` 与 `document.documentElement.outerHTML`，也支持执行 JS、跳转、刷新、前进/后退，并以 `webview://<id>/text|html` resources 暴露。Android 端开启 MCP 时自动启动前台服务 + 常驻通知，并支持授权后显示可拖动的 MCP 状态悬浮窗，避免切后台被系统回收。详见 [docs/mcp.md](docs/mcp.md)
 - 网阅联考：主页「网阅联考」→ `GET /api/dn/GetDnUrl?clientType=2`（`AppName: com.zykj.insight`、`AppVersion: 1`）换取东泥免登录地址 → 内置 WebView 打开官方移动端，支持刷新、页面后退、浏览器打开；入口地址带有效期，加载失败重试时重新取地址
 - 问卷调查：主页「问卷调查」→ 内置 WebView 打开学校网页端 `{webServer}/index.html?time=…&apiHost=…&apiToken=…&schoolCode=…#index/questionnaireQuery`（与旧版满意度 App 同一页面；`webServer` 缺失时按 `apiHost` 推导 `school` 域名，dev/test 走演示环境）。网页接口 401 时调 `window.JsToJava.refreshToken()`，原生侧按「refreshToken → 本地凭据重登」恢复登录态后带新 token 重载当前路由；支持刷新、页面后退，加载失败重试重新生成地址
 - 启动/加载画面：使用旧版优客畅学 `splash.9.png`（Android 原生启动图用九宫格；iOS 启动图、Windows 窗口底色和 Flutter 首屏使用同源无标记图）
 - Windows 托盘：关闭窗口默认隐藏到系统托盘而不退出程序，MCP / 下载 / 登录态继续运行；单击或双击托盘图标恢复窗口，右键菜单提供「显示主窗口 / 退出中育Toolbox」，首次隐藏会弹出提示；资源管理器重启后自动恢复托盘图标。点「退出」时先通过 `zhongyu_toolbox/app` 通道通知 Dart 侧收尾（`AppExitCoordinator`，等正在进行的笔记保存/上传），再由原生侧 `TerminateProcess` 硬退出——不走窗口销毁那套优雅析构，因为部分显卡驱动在销毁 ANGLE/D3D11 设备时会死循环，导致进程残留在任务管理器里。
 - 其它：中育应用下载（`CheckUpdateAsync` + APK 完整性/包名校验 + SHA-256）、关于与检查更新、OSS 上传调试、云笔记 API 解密（粘贴 URL / 响应 JSON / 密文，按日期生成密钥并支持前后 7 天自动探测）
+- 设置 / 关于（M3E）：两页都改成 Material 3 Expressive 版式——26dp 圆角色调面板、40dp tonal 图标块、组内不画分隔线（`lib/shared/widgets/md3e_surfaces.dart`）。关于页顶部是 M3E 的「曲奇 / 花」形状家族底纹（`md3e_shapes.dart`，极坐标扇贝形 + 缓慢旋转呼吸），中央叠 TB logo 徽标；徽标字形是从 `assets/icon/icon.png` 抠出的透明白色字形 `assets/icon/logo_mark.png`，按主题色着色。背景音乐换成 `assets/about_theme.ogg`（DYNAMITE 的 XM 经 libmodplug 转码，循环播放、音量 45%）
 
 ## 后续计划（需要额外决策）
 
