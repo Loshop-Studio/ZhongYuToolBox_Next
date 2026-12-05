@@ -36,7 +36,8 @@ runs:
         set -euo pipefail
         version=$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)
         work=$(mktemp -d)
-        cp site/index.html site/CHANGELOG.md site/release.json "$work"/
+        # 站点页面全部带上（index.html + dev.html 等），以后新增页面不用改这里
+        cp site/*.html site/CHANGELOG.md site/release.json "$work"/
         cp -R site/assets "$work/assets"
         cd "$work"
         git init -q -b homepage
