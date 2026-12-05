@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
@@ -136,24 +136,46 @@ class TbApi {
     defaultValue: 'https://tbapi.loshop.com.cn',
   );
 
-  /// 签名密钥：构建时注入（--dart-define=TB_SIGN_SECRET=…）；
-  /// debug 下没注入时回落到进程环境变量，方便本地点 VS Code 的 Run/Debug 按钮直接跑。
+  /// 签名密钥来源，按优先级：
+  /// 1. 构建参数 `--dart-define=TB_SIGN_SECRET=…`（CI / 正式包）
+  /// 2. debug 下的进程环境变量（终端里 export 后启动 VS Code）
+  /// 3. debug 下的本地文件 `~/.tb_sign_secret`（不受 VS Code 环境变量快照影响）
   static final String _secret = _resolveSecret();
 
   static const String _placeholderSecret = 'tb-dev-secret-placeholder';
+  static final RegExp _secretShape = RegExp(r'^[0-9a-fA-F]{64}$');
   static bool _warnedPlaceholder = false;
+
+  /// 服务端密钥是 32 字节随机数的 hex（64 位），用它顺手挡掉没展开的 ${env:…} 之类
+  static bool _looksValid(String value) => _secretShape.hasMatch(value.trim());
 
   static String _resolveSecret() {
     const compiled = String.fromEnvironment(
       'TB_SIGN_SECRET',
       defaultValue: '',
     );
-    if (compiled.isNotEmpty) return compiled;
+    if (_looksValid(compiled)) return compiled.trim();
     if (kDebugMode) {
-      final fromEnv = Platform.environment['TB_SIGN_SECRET']?.trim() ?? '';
-      if (fromEnv.isNotEmpty) return fromEnv;
+      final fromEnv = Platform.environment['TB_SIGN_SECRET'] ?? '';
+      if (_looksValid(fromEnv)) return fromEnv.trim();
+      final fromFile = _readDebugSecretFile();
+      if (_looksValid(fromFile)) return fromFile.trim();
     }
     return _placeholderSecret;
+  }
+
+  /// 本地调试用：`~/.tb_sign_secret` 里放 secret_client，避免 VS Code 环境变量没刷新
+  static String _readDebugSecretFile() {
+    try {
+      final home =
+          Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'];
+      if (home == null || home.isEmpty) return '';
+      final file = File('$home${Platform.pathSeparator}.tb_sign_secret');
+      if (!file.existsSync()) return '';
+      return file.readAsStringSync();
+    } catch (_) {
+      return '';
+    }
   }
 
   static final Dio _dio = Dio(
@@ -214,8 +236,9 @@ class TbApi {
     if (kDebugMode && _secret == _placeholderSecret && !_warnedPlaceholder) {
       _warnedPlaceholder = true;
       debugPrint(
-        '[TbApi] 正在使用占位签名密钥，服务端会返回 401 invalid_sign；'
-        '本地调试请用 --dart-define=TB_SIGN_SECRET=<管理台里的 secret_client>（见 tool/run_debug.ps1）。',
+        '[TbApi] 正在使用占位签名密钥，服务端会返回 401 invalid_sign。'
+        '本地调试：把 secret_client 写进 ~/.tb_sign_secret，'
+        '或 export TB_SIGN_SECRET 后重启 VS Code，或用 tool/run_debug.ps1。',
       );
     }
     final ts = (DateTime.now().millisecondsSinceEpoch ~/ 1000).toString();
@@ -282,8 +305,8 @@ class TbApi {
         return '请求重复提交，请重试';
       default:
         return '签名校验失败：$message。'
-            '本地调试需要带 --dart-define=TB_SIGN_SECRET=<管理台「签名密钥」里的 secret_client>，'
-            '可以直接用 tool/run_debug.ps1 启动。';
+            '本地调试：把 secret_client 写入 ~/.tb_sign_secret，'
+            '或用 TB_SIGN_SECRET 环境变量 / tool/run_debug.ps1 启动。';
     }
   }
 
