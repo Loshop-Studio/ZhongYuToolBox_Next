@@ -32,6 +32,9 @@ AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher=Loshop Studio
 DefaultDirName={autopf}\{#MyAppName}
+; 必须和主安装包一致，否则 32 位模式会把文件装到 Program Files (x86) 去！
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 DisableDirPage=yes
 DisableWelcomePage=yes
 DisableProgramGroupPage=yes

@@ -72,18 +72,22 @@ class UpdateService {
   }
 
   /// Windows：直接跑安装包（静默安装，UAC 由 setup.exe 自己弹）。
+  /// 显式传 /DIR 指向当前安装目录：安装包万一 32/64 位模式不一致，
+  /// 也不会把文件装到 Program Files (x86) 去。
   static Future<void> applyWindowsInstaller(String setupPath) async {
     if (!File(setupPath).existsSync()) {
       throw TbApiException('update_missing', '安装包找不到：$setupPath');
     }
+    final installDir = File(Platform.resolvedExecutable).parent.path;
     await Process.start(
       setupPath,
-      const <String>[
+      <String>[
         '/VERYSILENT',
         '/SUPPRESSMSGBOXES',
         '/NORESTART',
         '/NOCANCEL',
         '/CLOSEAPPLICATIONS',
+        '/DIR=$installDir',
       ],
       mode: ProcessStartMode.detached,
     );
