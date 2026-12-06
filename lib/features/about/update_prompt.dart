@@ -63,14 +63,28 @@ class UpdatePrompt {
       await openDownloadPage();
       return;
     }
-    // Windows：默认走增量包（更新器会用 Update.ps1 自己申请提权，9 MB 就够）。
-    // 只有当上一次自更新被判定为「没生效」时，才改用安装包兜底（~68 MB，但更稳）。
-    final useInstaller = Platform.isWindows &&
-        result.assets.containsKey('installer') &&
-        UpdateService.lastAutoUpdateFailed;
-    final asset = useInstaller
-        ? result.assets['installer']!
-        : result.preferredAsset;
+    // Windows 更新优先级：
+    //   update_exe  Inno 增量安装包（几 MB，静默安装，最稳）
+    //   update      旧的增量 zip（走 update.ps1 解压，留给老服务端）
+    //   installer   全量安装包（兜底）
+    TbUpdateAsset? asset;
+    var runInstaller = false;
+    if (Platform.isWindows) {
+      final updateExe = result.assets['update_exe'];
+      final updateZip = result.assets['update'];
+      final installer = result.assets['installer'];
+      if (updateExe != null && updateExe.url.isNotEmpty) {
+        asset = updateExe;
+        runInstaller = true;
+      } else if (updateZip != null && updateZip.url.isNotEmpty) {
+        asset = updateZip;
+      } else {
+        asset = installer ?? result.assets['portable'];
+        runInstaller = asset != null && asset.url.endsWith('.exe');
+      }
+    } else {
+      asset = result.preferredAsset;
+    }
     if (asset == null || asset.url.isEmpty) {
       await openDownloadPage();
       return;
@@ -129,7 +143,7 @@ class UpdatePrompt {
           from: AppConfig.effectiveVersion,
           to: result.latest.version,
         );
-        if (useInstaller) {
+        if (runInstaller) {
           await UpdateService.applyWindowsInstaller(downloadedPath);
         } else {
           await UpdateService.applyWindowsUpdate(

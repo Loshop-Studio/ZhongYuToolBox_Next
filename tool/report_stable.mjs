@@ -52,6 +52,8 @@ try {
 
 function classify(name) {
   if (/windows-v[\d.]+-setup\.exe$/.test(name)) return { platform: 'win', kind: 'installer' };
+  // 增量安装包（Inno）：客户端静默跑它，替代旧的 zip + PowerShell 解压
+  if (/windows-v[\d.]+-update\.exe$/.test(name)) return { platform: 'win', kind: 'update_exe' };
   if (/windows-v[\d.]+-update\.zip$/.test(name)) return { platform: 'win', kind: 'update' };
   if (/windows-v[\d.]+\.zip$/.test(name)) return { platform: 'win', kind: 'portable' };
   if (/android-v[\d.]+\.apk$/.test(name)) return { platform: 'android', kind: 'apk' };
@@ -77,7 +79,7 @@ for (const name of readdirSync(dist)) {
     sha256: createHash('sha256').update(buf).digest('hex'),
   };
   const via = ossUrls[name] ? 'oss' : 'gitea';
-  if (meta.kind === 'update' && prevVersion) {
+  if ((meta.kind === 'update' || meta.kind === 'update_exe') && prevVersion) {
     asset.fromVersion = prevVersion;
     asset.removed = process.env.UPDATE_REMOVED || '[]';
   }
