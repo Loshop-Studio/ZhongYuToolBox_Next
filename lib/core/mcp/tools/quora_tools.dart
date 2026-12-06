@@ -302,6 +302,22 @@ void registerQuoraTools(McpToolRegistry registry) {
       },
     ),
     mcpTool(
+      name: 'tb_quora_remove_sessions',
+      title: '删除随身答问题',
+      description:
+          '批量删除整个提问及其全部回复（`Quora/MultiRemoveSessionAsync`），'
+          '删除后不可恢复。',
+      category: '随身答',
+      destructive: true,
+      properties: {'sessionIds': arrayProp('会话 id 列表')},
+      required: ['sessionIds'],
+      run: (call) async {
+        final ids = call.requireStringList('sessionIds');
+        await QuoraApi.multiRemoveSessions(ids);
+        return {'ok': true, 'count': ids.length};
+      },
+    ),
+    mcpTool(
       name: 'tb_quora_send_text',
       title: '回复随身答（文字）',
       description: '向会话发送一条文字回复；不需要画板图片。',
@@ -319,6 +335,22 @@ void registerQuoraTools(McpToolRegistry registry) {
           snapshot: call.optString('snapshot') ?? '',
         );
         return {'ok': true};
+      },
+    ),
+    mcpTool(
+      name: 'tb_quora_remove_message',
+      title: '删除随身答回复',
+      description:
+          '删除会话里的一条回复（`Quora/RemoveSessionMessageAsync`，按消息 id）。'
+          '只能删自己有权限的消息，删除后不可恢复。',
+      category: '随身答',
+      destructive: true,
+      properties: {'messageId': strProp('消息 id（GetMessages 返回的 id）')},
+      required: ['messageId'],
+      run: (call) async {
+        final id = call.requireString('messageId');
+        await QuoraApi.removeSessionMessage(id);
+        return {'ok': true, 'messageId': id};
       },
     ),
     mcpTool(
@@ -432,10 +464,12 @@ Map<String, Object?> _sessionJson(QuoraSession session) => {
 
 Map<String, Object?> _messageJson(QuoraMessage message) => {
   'id': message.id,
+  'userId': message.userId,
   'userName': message.userName,
   'userPhoto': message.userPhoto,
   'sendTime': message.sendTime,
   'snapshot': message.snapshot,
   'content': message.content,
   'isPrimary': message.isPrimary,
+  'roleType': message.roleType,
 };

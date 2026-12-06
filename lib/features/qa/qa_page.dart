@@ -56,6 +56,7 @@ class _QaPageState extends State<QaPage> {
   final Set<String> _selectedIds = <String>{};
   bool _selecting = false;
   bool _moving = false;
+  bool _deleting = false;
 
   int _catalogId = 0;
   String _keyword = '';
@@ -688,7 +689,7 @@ class _QaPageState extends State<QaPage> {
         icon: Icon(_allLoadedSelected ? Icons.deselect : Icons.select_all),
         onPressed: _sessions.isEmpty ? null : _toggleSelectAll,
       ),
-      if (_moving)
+      if (_moving || _deleting)
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 16),
           child: Center(
@@ -698,12 +699,18 @@ class _QaPageState extends State<QaPage> {
             ),
           ),
         )
-      else
+      else ...[
         IconButton(
           tooltip: '移动到分类',
           icon: const Icon(Icons.drive_file_move_outline),
           onPressed: _selectedIds.isEmpty ? null : _moveSelected,
         ),
+        IconButton(
+          tooltip: '删除所选提问',
+          icon: const Icon(Icons.delete_outline),
+          onPressed: _selectedIds.isEmpty ? null : _deleteSelected,
+        ),
+      ],
       IconButton(
         tooltip: '退出多选',
         icon: const Icon(Icons.close),
@@ -778,6 +785,39 @@ class _QaPageState extends State<QaPage> {
       if (mounted) showToast(context, errorText(e));
     } finally {
       if (mounted) setState(() => _moving = false);
+    }
+  }
+
+  /// 批量删除整个提问（连同全部回复），接口 `Quora/MultiRemoveSessionAsync`。
+  Future<void> _deleteSelected() async {
+    if (_collectMode) {
+      showToast(context, '收藏的问题不能删除');
+      return;
+    }
+    if (_selectedIds.isEmpty || _deleting) return;
+    final count = _selectedIds.length;
+    final ok = await confirmDialog(
+      context,
+      title: '删除提问',
+      content: '将删除 $count 个提问及其全部回复，删除后不可恢复。',
+      confirmText: '删除',
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    final ids = _selectedIds.toList(growable: false);
+    setState(() => _deleting = true);
+    try {
+      await QuoraApi.multiRemoveSessions(ids);
+      if (!mounted) return;
+      showToast(context, '已删除 $count 个提问');
+      _exitSelection();
+      await _reload();
+      if (!mounted) return;
+      await _refreshCatalogs();
+    } catch (e) {
+      if (mounted) showToast(context, errorText(e));
+    } finally {
+      if (mounted) setState(() => _deleting = false);
     }
   }
 

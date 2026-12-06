@@ -90,7 +90,7 @@ Android 会回收后台普通进程，所以开启 MCP 时 App 会自动启动�
 | 错题本 | `tb_mistake_books`、`tb_mistake_items`、`tb_mistake_detail`、`tb_mistake_v2_search`、`tb_mistake_v2_detail`、`tb_mistake_v2_collections` 等 |
 | 专栏 | `tb_column_tree`、`tb_column_pages`、`tb_column_page_detail`、`tb_column_like`、`tb_column_collect`、`tb_column_comments`、`tb_column_messages`、`tb_notice_get` |
 | 优客畅学 | `tb_lesson_courses`、`tb_lesson_detail`、`tb_lesson_content`、`tb_lesson_quiz_start`、`tb_lesson_quiz_answer`、`tb_lesson_quiz_complete` |
-| 随身答 | `tb_quora_catalogs`、`tb_quora_sessions`、`tb_quora_messages`、`tb_quora_send_text`、`tb_quora_create_session`、`tb_quora_image_search` |
+| 随身答 | `tb_quora_catalogs`、`tb_quora_sessions`、`tb_quora_messages`、`tb_quora_send_text`、`tb_quora_remove_message`、`tb_quora_remove_sessions`、`tb_quora_create_session`、`tb_quora_image_search` |
 | 应用 | `tb_app_downloads_catalog`、`tb_app_download_check`、`tb_app_download`、`tb_net_read_url`、`tb_questionnaire_url`、`tb_linspirer_apps`、`tb_linspirer_password` |
 | 插件 | `tb_plugins_list`、`tb_plugin_install`、`tb_plugin_set_enabled`、`tb_plugin_remove`、`tb_plugin_catalog` |
 | 消息 | `tb_messages_unread`、`tb_messages_open` |

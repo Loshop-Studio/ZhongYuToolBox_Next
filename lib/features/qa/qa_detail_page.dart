@@ -183,6 +183,45 @@ class _QaDetailPageState extends State<QaDetailPage> {
     return info != null && userId.isNotEmpty && info.askUserId == userId;
   }
 
+  /// 只能删除自己发的回复（接口是 `RemoveSessionMessageAsync`，教师端也用它
+  /// 清理学生回复，学生 token 只应有权限删自己的）。
+  bool _canDelete(QuoraMessage message) {
+    final userId = SessionManager.instance.session.userId;
+    return userId.isNotEmpty &&
+        message.userId.isNotEmpty &&
+        message.userId == userId;
+  }
+
+  /// 删除一条回复：确认后本地立即移除，再按服务端结果提示。
+  Future<void> _deleteMessage(QuoraMessage message) async {
+    final ok = await confirmDialog(
+      context,
+      title: '删除回复',
+      content: '删除后不可恢复，确定删除这条回复吗？',
+      confirmText: '删除',
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    try {
+      await QuoraApi.removeSessionMessage(message.id);
+      if (!mounted) return;
+      setState(() {
+        _messages = [
+          for (final item in _messages)
+            if (item.id != message.id) item,
+        ];
+        if (_messages.isEmpty) {
+          _selectedIndex = 0;
+        } else {
+          _selectedIndex = _selectedIndex.clamp(0, _messages.length - 1);
+        }
+      });
+      showToast(context, '回复已删除');
+    } catch (e) {
+      if (mounted) showToast(context, errorText(e));
+    }
+  }
+
   bool get _canMarkUnderstood =>
       _isOwnSession && _sessionInfo?.understood != true;
 
@@ -210,6 +249,27 @@ class _QaDetailPageState extends State<QaDetailPage> {
       if (!mounted) return;
       setState(() => _markingUnderstood = false);
       showToast(context, errorText(e));
+    }
+  }
+
+  /// 删除整个提问（本次会话 + 全部回复），接口 `Quora/MultiRemoveSessionAsync`。
+  Future<void> _removeSession() async {
+    final ok = await confirmDialog(
+      context,
+      title: '删除提问',
+      content: '删除后不可恢复，确定删除这个提问及全部回复吗？',
+      confirmText: '删除',
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    try {
+      await QuoraApi.multiRemoveSessions(<String>[widget.sessionId]);
+      if (!mounted) return;
+      showToast(context, '提问已删除');
+      // 返回列表页后会自动重载，被删的会话不会再出现。
+      Navigator.of(context).maybePop(true);
+    } catch (e) {
+      if (mounted) showToast(context, errorText(e));
     }
   }
 
@@ -281,6 +341,19 @@ class _QaDetailPageState extends State<QaDetailPage> {
             icon: const Icon(Icons.refresh),
             onPressed: _load,
           ),
+          if (_isOwnSession)
+            PopupMenuButton<String>(
+              tooltip: '更多',
+              onSelected: (value) {
+                if (value == 'remove-session') _removeSession();
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem<String>(
+                  value: 'remove-session',
+                  child: Text('删除提问'),
+                ),
+              ],
+            ),
           PluginActionButton(
             posId: PluginPositions.askDetail,
             pageContext: {
@@ -293,12 +366,14 @@ class _QaDetailPageState extends State<QaDetailPage> {
                 for (final message in _messages)
                   {
                     'id': message.id,
+                    'userId': message.userId,
                     'userName': message.userName,
                     'userPhoto': message.userPhoto,
                     'sendTime': message.sendTime,
                     'snapshot': message.snapshot,
                     'content': message.content,
                     'isPrimary': message.isPrimary,
+                    'canDelete': _canDelete(message),
                   },
               ],
               if (_messages.isNotEmpty) ...{
@@ -405,6 +480,9 @@ class _QaDetailPageState extends State<QaDetailPage> {
             style: Theme.of(context).textTheme.labelSmall,
           ),
           onTap: () => setState(() => _selectedIndex = index),
+          onLongPress: _canDelete(message)
+              ? () => _deleteMessage(message)
+              : null,
         );
       },
     );
@@ -437,6 +515,9 @@ class _QaDetailPageState extends State<QaDetailPage> {
               final selected = index == _selectedIndex;
               return InkWell(
                 onTap: () => setState(() => _selectedIndex = index),
+                onLongPress: _canDelete(message)
+                    ? () => _deleteMessage(message)
+                    : null,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(
                     minWidth: 72,
@@ -578,6 +659,14 @@ class _QaDetailPageState extends State<QaDetailPage> {
         ),
       ),
       if (message.isPrimary) const Chip(label: Text('公开')),
+      if (_canDelete(message))
+        IconButton(
+          tooltip: '删除这条回复',
+          iconSize: 20,
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.delete_outline),
+          onPressed: () => _deleteMessage(message),
+        ),
     ],
   );
 

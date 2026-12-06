@@ -17,6 +17,16 @@ class QuoraApi {
     'Content-Type': 'application/json; charset=UTF-8',
   };
 
+  /// 删除会话回复的接口来自教师端抓包：
+  /// `POST /api/services/app/Quora/RemoveSessionMessageAsync?id=消息 id`
+  /// （`AppName: com.zykj.teacher.center`、`AppVersion: 10404`）；
+  /// 学生 token 同样可用（JWT 里 role 仍是 Student）。
+  static const Map<String, String> _teacherClientHeaders = {
+    'AppName': 'com.zykj.teacher.center',
+    'AppVersion': '10404',
+    'Content-Type': 'application/json; charset=UTF-8',
+  };
+
   static Future<List<QuoraCatalog>> getCatalogs() async {
     final data = await ApiClient.instance.request(
       '/api/services/app/Quora/GetCatalogs',
@@ -275,6 +285,56 @@ class QuoraApi {
       data: jsonEncode({'sessionId': sessionId, 'state': state}),
     );
     _logResponse('SetSessionState', data);
+  }
+
+  /// 删除会话里的一条回复。
+  ///
+  /// 接口是 `POST Quora/RemoveSessionMessageAsync?id=消息 id`，成功时
+  /// `result` 为 null、`success` 为 true；业务失败同样是 HTTP 200，
+  /// 所以额外检查 [data] 里的 `success`。
+  static Future<void> removeSessionMessage(String messageId) async {
+    final id = messageId.trim();
+    if (id.isEmpty) throw ApiException('缺少要删除的消息 id');
+    final data = await ApiClient.instance.request(
+      '/api/services/app/Quora/RemoveSessionMessageAsync',
+      method: 'POST',
+      query: {'id': id},
+      headers: _teacherClientHeaders,
+    );
+    _logResponse('RemoveSessionMessageAsync', data);
+    _ensureSuccess(data);
+  }
+
+  /// 批量删除会话（整个提问）。抓包来自教师端：
+  /// `POST Quora/MultiRemoveSessionAsync`，body 是会话 id 的数字数组（`[1209826]`）。
+  ///
+  /// 本地模型的会话 id 是字符串，非数字 id 会被忽略；空列表直接返回。
+  static Future<void> multiRemoveSessions(Iterable<String> sessionIds) async {
+    final ids = sessionIds
+        .map(int.tryParse)
+        .whereType<int>()
+        .toList(growable: false);
+    if (ids.isEmpty) return;
+    final data = await ApiClient.instance.request(
+      '/api/services/app/Quora/MultiRemoveSessionAsync',
+      method: 'POST',
+      headers: _teacherClientHeaders,
+      data: jsonEncode(ids),
+    );
+    _logResponse('MultiRemoveSessionAsync', data);
+    _ensureSuccess(data);
+  }
+
+  static void _ensureSuccess(Object? data) {
+    if (data is! Map || data['success'] != false) return;
+    final error = data['error'];
+    String? message;
+    if (error is Map) {
+      message = (error['message'] ?? error['details'] ?? '').toString();
+    }
+    throw ApiException(
+      message != null && message.trim().isNotEmpty ? message : '操作失败，请稍后重试',
+    );
   }
 
   static Future<void> addMessage({

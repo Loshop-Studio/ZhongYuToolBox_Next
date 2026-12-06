@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:developer';
 import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/plugins/plugin_models.dart';
@@ -11,6 +14,7 @@ import '../../core/storage/session_manager.dart';
 import '../../core/util/file_saver.dart';
 import '../../data/api/exam_api.dart';
 import '../../data/api/exam_mistake_api.dart';
+import '../../data/api/oss_api.dart';
 import '../../data/models/exam.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/html_capture.dart';
@@ -93,6 +97,18 @@ class _ExamDetailPageState extends State<ExamDetailPage>
 
   Map<String, dynamic>? _overview;
   Map<String, dynamic>? _analysis;
+
+  /// 答题卡视图：题目视图缓存 + 已选答案 + 本地已作答标记
+  final Map<int, Map<String, dynamic>> _sheetViews = <int, Map<String, dynamic>>{};
+  final Map<int, Set<String>> _sheetPicked = <int, Set<String>>{};
+  final Set<int> _answeredOverridesLocal = <int>{};
+  bool _sheetLoading = false;
+  /// 答题卡里非选择题的作答图：questionId → uuid → URL
+  final Map<int, Map<String, String>> _sheetImages = <int, Map<String, String>>{};
+  String? _sheetUploadingUuid;
+  bool _sheetRequested = false;
+  /// 只有未交卷时才显示答题卡
+  bool _sheetAvailable = true;
   ExamReview? _review;
 
   bool _recognizing = false;
@@ -118,14 +134,34 @@ class _ExamDetailPageState extends State<ExamDetailPage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this)
-      ..addListener(() {
-        // 抽屉里切换视图时是代码改 index，这里同步回来
-        if (_tabController.indexIsChanging) return;
-        final next = _tabController.index;
-        if (next != _view) setState(() => _view = next);
-      });
+    _tabController = TabController(length: _tabCount, vsync: this)
+      ..addListener(_onTabIndexChanged);
     _load();
+  }
+
+  void _onTabIndexChanged() {
+    // 抽屉里切换视图时是代码改 index，这里同步回来
+    if (_tabController.indexIsChanging) return;
+    final next = _tabController.index;
+    if (next != _view) setState(() => _view = next);
+  }
+
+  /// 答题卡只在「未交卷」时出现；已交卷 / 订正流程不显示。
+  int get _tabCount => _sheetAvailable ? 4 : 3;
+
+  /// 任务状态变化后重建 TabController（长度跟着「答题卡」在不在走）。
+  void _syncTabCount() {
+    final next = _tabCount;
+    if (next == _tabController.length) return;
+    final index = _view.clamp(0, next - 1);
+    _tabController.removeListener(_onTabIndexChanged);
+    _tabController.dispose();
+    _tabController = TabController(
+      length: next,
+      vsync: this,
+      initialIndex: index,
+    )..addListener(_onTabIndexChanged);
+    if (next == 3 && _view == 3) _view = 0;
   }
 
   @override
@@ -155,7 +191,8 @@ class _ExamDetailPageState extends State<ExamDetailPage>
         }
       }
       _revising = revising;
-      final examId = (task['examId'] as num?)?.toInt() ?? 0;
+      // 刷新时接口偶尔回空（比如刚批量作答完被限流），沿用已知的 examId 别把页面打崩
+      final examId = (task['examId'] as num?)?.toInt() ?? _examId;
       if (examId <= 0) throw ApiException('测评缺少有效 examId');
 
       final overviewFuture = ExamApi.getOverview(
@@ -203,8 +240,14 @@ class _ExamDetailPageState extends State<ExamDetailPage>
         _review = review;
         _loading = false;
       });
+      _syncTabCount();
     } catch (e) {
       if (!mounted) return;
+      // 已经有数据时刷新失败只提示，不把整页换成错误页
+      if (_task.isNotEmpty) {
+        showToast(context, '刷新失败：${errorText(e)}');
+        return;
+      }
       setState(() {
         _error = errorText(e);
         _loading = false;
@@ -402,9 +445,9 @@ class _ExamDetailPageState extends State<ExamDetailPage>
           // 导出失败就只用题目视图里的答案
         }
       }
-      for (var start = 0; start < targets.length; start += 3) {
+      for (var start = 0; start < targets.length; start += 2) {
         if (!mounted) return;
-        final chunk = targets.skip(start).take(3).toList();
+        final chunk = targets.skip(start).take(2).toList();
         final results = await Future.wait(
           chunk.map(
             (question) => _autoAnswerOne(
@@ -417,12 +460,17 @@ class _ExamDetailPageState extends State<ExamDetailPage>
         done += results.where((ok) => ok).length;
         if (!mounted) return;
         setState(() {});
+        // 题多时别把服务端打满（会被限流，界面就刷不出来）
+        if (start + 2 < targets.length) {
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+        }
       }
       if (!mounted) return;
       showToast(
         context,
         done > 0
             ? '已自动${_revising ? '订正' : '作答'} $done 题'
+                  '${done < targets.length ? '，其余 ${targets.length - done} 题未处理（非客观题或没取到答案）' : ''}'
             : (_autoError != null
                   ? '自动处理失败：$_autoError'
                   : '没有可自动处理的客观题（没取到标准答案）'),
@@ -672,6 +720,7 @@ class _ExamDetailPageState extends State<ExamDetailPage>
         Tab(text: '题目'),
         Tab(text: '概览'),
         Tab(text: '分析'),
+        Tab(text: '答题卡'),
       ],
     );
   }
@@ -901,6 +950,7 @@ class _ExamDetailPageState extends State<ExamDetailPage>
             viewTile('题目', Icons.list_alt_outlined, 0),
             viewTile('概览', Icons.dashboard_outlined, 1),
             viewTile('分析', Icons.insights_outlined, 2),
+            viewTile('答题卡', Icons.grid_view_outlined, 3),
             const Divider(height: 1),
             ListTile(
               leading: const Icon(Icons.label_outline),
@@ -1106,8 +1156,387 @@ class _ExamDetailPageState extends State<ExamDetailPage>
     }
   }
 
+  // ---------- 答题卡 ----------
+  /// 答题卡视图：只放各题的作答区，不显示题干。
+  Widget _buildAnswerSheet() {
+    _ensureSheet();
+    if (_sheetLoading && _sheetViews.isEmpty) {
+      return const LoadingView(text: '正在读取答题卡…');
+    }
+    if (_questions.isEmpty) {
+      return const EmptyView(icon: Icons.grid_view_outlined, text: '暂无题目');
+    }
+    final textTheme = Theme.of(context).textTheme;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      children: [
+        for (final group in _groups) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(2, 10, 2, 6),
+            child: Text(
+              '${group.number > 0 ? '${_chineseNo(group.number)}、' : ''}'
+              '${group.name}'
+                  .trim(),
+              style: textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          for (final question in group.questions) _buildSheetRow(question),
+        ],
+        const SizedBox(height: 8),
+        Text(
+          '点选项即保存；填空题 / 解答题请到「题目」里作答',
+          style: textTheme.labelSmall?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSheetRow(ExamQuestion question) {
+    final theme = Theme.of(context);
+    final view = _sheetViews[question.id];
+    final flows = (view?['qstFlows'] as List?) ?? const [];
+    Map<String, dynamic>? choiceFlow;
+    for (final flow in flows.whereType<Map>()) {
+      final options = flow['options'];
+      if (options is List && options.isNotEmpty) {
+        choiceFlow = Map<String, dynamic>.from(flow);
+        break;
+      }
+    }
+    final options =
+        (choiceFlow?['options'] as List?)
+            ?.map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toList() ??
+        const <String>[];
+    final picked = _sheetPicked[question.id] ?? const <String>{};
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          SizedBox(
+            width: 32,
+            child: Text(
+              '${question.number}',
+              style: theme.textTheme.labelLarge,
+            ),
+          ),
+          if (options.isEmpty)
+            Expanded(child: _buildSheetImageCells(question, flows))
+          else
+            Expanded(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final option in options)
+                    ChoiceChip(
+                      label: Text(option),
+                      selected: picked.contains(option),
+                      onSelected: (_) => _sheetPick(question, choiceFlow!, option),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _ensureSheet() {
+    if (_sheetRequested || _loading) return;
+    _sheetRequested = true;
+    unawaited(_loadSheetViews());
+  }
+
+  Future<void> _loadSheetViews() async {
+    if (_examId <= 0 || _questions.isEmpty) return;
+    setState(() => _sheetLoading = true);
+    try {
+      for (var start = 0; start < _questions.length; start += 3) {
+        if (!mounted) return;
+        final chunk = _questions.skip(start).take(3).toList();
+        await Future.wait(
+          chunk.map((question) async {
+            try {
+              final views = await ExamMistakeApi.officialView(
+                _examId,
+                question.id,
+              );
+              if (views.isEmpty) return;
+              _sheetViews[question.id] = views.first;
+              _sheetPicked[question.id] = _pickFromView(views.first);
+              final images = _imagesFromView(views.first);
+              if (images.isNotEmpty) _sheetImages[question.id] = images;
+            } catch (_) {
+              // 单题失败不影响其它题
+            }
+          }),
+        );
+        if (!mounted) return;
+        setState(() {});
+      }
+    } finally {
+      if (mounted) setState(() => _sheetLoading = false);
+    }
+  }
+
+  /// 已有作答回填（answerList 优先，其次 qstAnswers）。
+  static Set<String> _pickFromView(Map<String, dynamic> view) {
+    final result = <String>{};
+    for (final item
+        in ((view['answerList'] as List?) ?? const []).whereType<Map>()) {
+      final raw = item['examAnswers'];
+      if (raw is List) {
+        result.addAll(raw.map((e) => e.toString()).where((e) => e.isNotEmpty));
+      }
+    }
+    if (result.isEmpty) {
+      for (final item
+          in ((view['qstAnswers'] as List?) ?? const []).whereType<Map>()) {
+        final raw = item['answers'];
+        if (raw is List) {
+          result.addAll(raw.map((e) => e.toString()).where((e) => e.isNotEmpty));
+        }
+      }
+    }
+    return result;
+  }
+
+  /// 从题目视图里取每空的作答图（answerList[].examAnswers）。
+  static Map<String, String> _imagesFromView(Map<String, dynamic> view) {
+    final result = <String, String>{};
+    for (final item
+        in ((view['answerList'] as List?) ?? const []).whereType<Map>()) {
+      final uuid = item['uuid']?.toString() ?? '';
+      final raw = item['examAnswers'];
+      if (uuid.isEmpty || raw is! List || raw.isEmpty) continue;
+      final first = raw.first.toString();
+      if (first.startsWith('http')) result[uuid] = first;
+    }
+    return result;
+  }
+
+  /// 答题卡点选项：单选直接替换，多选切换，然后立即提交该题。
+  Future<void> _sheetPick(
+    ExamQuestion question,
+    Map<String, dynamic> flow,
+    String option,
+  ) async {
+    final multi = question.itemType == ExamQuestionType.multiple;
+    final picked = {...?_sheetPicked[question.id]};
+    if (multi) {
+      if (!picked.add(option)) picked.remove(option);
+    } else {
+      picked
+        ..clear()
+        ..add(option);
+    }
+    setState(() => _sheetPicked[question.id] = picked);
+    if (picked.isEmpty) return;
+    final uuid = ExamAnswerView.answerUuid(flow);
+    if (uuid.isEmpty) return;
+    try {
+      await ExamApi.answerQuestion(
+        taskId: widget.taskId,
+        questionId: question.id,
+        answers: [(uuid: uuid, answers: picked.toList())],
+        revising: _revising,
+      );
+      if (!mounted) return;
+      setState(() => _answeredOverridesLocal.add(question.id));
+    } catch (e) {
+      if (!mounted) return;
+      showToast(context, errorText(e));
+    }
+  }
+
+  /// 非选择题：每个空一行「第 N 空 + 上传作答图 / 缩略图」。
+  Widget _buildSheetImageCells(ExamQuestion question, List flows) {
+    final theme = Theme.of(context);
+    final rows = <Widget>[];
+    for (final flow in flows.whereType<Map>()) {
+      final map = Map<String, dynamic>.from(flow);
+      if (ExamAnswerView.answerUuid(map).isEmpty) continue;
+      rows.add(_buildSheetImageRow(question, map));
+    }
+    if (rows.isEmpty) {
+      return Text(
+        '加载中…',
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      );
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows);
+  }
+
+  Widget _buildSheetImageRow(
+    ExamQuestion question,
+    Map<String, dynamic> flow,
+  ) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final uuid = ExamAnswerView.answerUuid(flow);
+    final url = _sheetImages[question.id]?[uuid];
+    final uploading = _sheetUploadingUuid == uuid;
+    final number = (flow['number'] as num?)?.toInt() ?? 1;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 52,
+            child: Text(
+              '第 $number 空',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          if (url != null) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: Image.network(
+                url,
+                width: 56,
+                height: 40,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => Container(
+                  width: 56,
+                  height: 40,
+                  color: scheme.surfaceContainerHighest,
+                  alignment: Alignment.center,
+                  child: const Icon(Icons.broken_image_outlined, size: 16),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            TextButton(
+              onPressed: uploading
+                  ? null
+                  : () => _uploadSheetImage(question, flow),
+              child: Text(uploading ? '上传中…' : '重新选择'),
+            ),
+          ] else
+            OutlinedButton.icon(
+              onPressed: uploading
+                  ? null
+                  : () => _uploadSheetImage(question, flow),
+              icon: uploading
+                  ? const SizedBox.square(
+                      dimension: 12,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.add_photo_alternate_outlined, size: 16),
+              label: Text(uploading ? '上传中…' : '上传作答图'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// 桌面弹文件框，手机拍照 / 相册。
+  Future<({Uint8List bytes, String name})?> _pickSheetImage() async {
+    if (context.isDesktopLayout) {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        withData: true,
+      );
+      final files = result?.files ?? const <PlatformFile>[];
+      if (files.isEmpty) return null;
+      final file = files.first;
+      var bytes = file.bytes;
+      if (bytes == null && file.path != null) {
+        bytes = await File(file.path!).readAsBytes();
+      }
+      if (bytes == null) return null;
+      return (bytes: bytes, name: file.name);
+    }
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('拍照'),
+              onTap: () => Navigator.of(context).pop(ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('从相册选择'),
+              onTap: () => Navigator.of(context).pop(ImageSource.gallery),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null) return null;
+    final picked = await ImagePicker().pickImage(
+      source: source,
+      imageQuality: 88,
+      maxWidth: 2000,
+    );
+    if (picked == null) return null;
+    return (bytes: await picked.readAsBytes(), name: picked.name);
+  }
+
+  /// 上传该空的作答图并立即提交（订正模式走 RevisingAnswerAsync）。
+  Future<void> _uploadSheetImage(
+    ExamQuestion question,
+    Map<String, dynamic> flow,
+  ) async {
+    if (_sheetUploadingUuid != null) return;
+    final uuid = ExamAnswerView.answerUuid(flow);
+    if (uuid.isEmpty) return;
+    final picked = await _pickSheetImage();
+    if (picked == null || !mounted) return;
+    setState(() => _sheetUploadingUuid = uuid);
+    try {
+      final userId = SessionManager.instance.session.userId;
+      final rawUrl = await OssApi.uploadBytes(
+        bytes: picked.bytes,
+        fileName: picked.name,
+        userId: userId,
+        fc: 'eval_v2',
+        mime: mimeOfImage(picked.name),
+      );
+      final url = await asWebpUrl(
+        rawUrl,
+        fileName: picked.name,
+        userId: userId,
+      );
+      if (!mounted) return;
+      setState(() {
+        (_sheetImages[question.id] ??= <String, String>{})[uuid] = url;
+      });
+      await ExamApi.answerQuestion(
+        taskId: widget.taskId,
+        questionId: question.id,
+        answers: [(uuid: uuid, answers: [url])],
+        revising: _revising,
+      );
+      if (!mounted) return;
+      setState(() => _answeredOverridesLocal.add(question.id));
+    } catch (e) {
+      if (!mounted) return;
+      showToast(context, errorText(e));
+    } finally {
+      if (mounted) setState(() => _sheetUploadingUuid = null);
+    }
+  }
+
   Widget _buildContent() {
     switch (_view) {
+      case 3:
+        return _buildAnswerSheet();
       case 1:
         return _buildOverview();
       case 2:
@@ -1590,6 +2019,19 @@ String _num(dynamic value) {
         : value.toString();
   }
   return value.toString();
+}
+
+/// 一到九十九的中文序号（大题标题用）。
+String _chineseNo(int value) {
+  const digits = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+  if (value <= 0) return '$value';
+  if (value < 10) return digits[value];
+  if (value == 10) return '十';
+  if (value < 20) return '十${digits[value % 10]}';
+  final tens = value ~/ 10;
+  final ones = value % 10;
+  if (tens > 9) return '$value';
+  return '${digits[tens]}十${ones == 0 ? '' : digits[ones]}';
 }
 
 String _names(List<Map<String, dynamic>> students) {

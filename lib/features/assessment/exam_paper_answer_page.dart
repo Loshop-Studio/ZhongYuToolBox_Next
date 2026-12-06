@@ -102,7 +102,7 @@ class _ExamStudentPaperPageState extends State<ExamStudentPaperPage> {
     if (sections.isEmpty) {
       return const EmptyView(
         icon: Icons.fact_check_outlined,
-        text: '接口没有返回这位学生的答卷（学生账号通常无权限，需老师账号）',
+        text: '接口没有返回这位学生的答卷（可能是该学生未作答）',
       );
     }
     return ListView(

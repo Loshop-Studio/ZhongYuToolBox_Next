@@ -1497,10 +1497,10 @@ class _AnswerEditorState extends State<_AnswerEditor> {
         fileName: fileName,
         userId: SessionManager.instance.session.userId,
         fc: 'eval_v2',
-        mime: _mimeOf(fileName),
+        mime: mimeOfImage(fileName),
       );
       if (!mounted) return;
-      final webpUrl = await _asWebpUrl(
+      final webpUrl = await asWebpUrl(
         url,
         fileName: fileName,
         userId: SessionManager.instance.session.userId,
@@ -1738,7 +1738,7 @@ class _AnswerEditorState extends State<_AnswerEditor> {
 }
 
 /// 任何一步失败都退回原图 URL。
-Future<String> _asWebpUrl(
+Future<String> asWebpUrl(
   String url, {
   required String fileName,
   required String userId,
@@ -1774,7 +1774,7 @@ Future<String> _asWebpUrl(
   }
 }
 
-String _mimeOf(String name) {
+String mimeOfImage(String name) {
   final lower = name.toLowerCase();
   if (lower.endsWith('.png')) return 'image/png';
   if (lower.endsWith('.webp')) return 'image/webp';

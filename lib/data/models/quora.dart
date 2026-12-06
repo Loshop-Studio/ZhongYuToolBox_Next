@@ -250,6 +250,8 @@ class QuoraMessage {
     required this.content,
     required this.isPrimary,
     required this.userPhoto,
+    this.userId = '',
+    this.roleType = 0,
   });
 
   final String id;
@@ -262,6 +264,12 @@ class QuoraMessage {
   /// 消息里的头像；GetMessages 各版本字段名不统一，解析时逐个兜底，
   /// 都取不到时由详情页回退到会话的 askUserPhoto。
   final String userPhoto;
+
+  /// 发送者 id（GetMessages 的 `userId`），用于判断能否删除自己发的回复。
+  final String userId;
+
+  /// `roleType`：1 学生、2 老师。
+  final int roleType;
 
   factory QuoraMessage.fromJson(Map<String, dynamic> json) {
     var photo = '';
@@ -287,6 +295,8 @@ class QuoraMessage {
         photo = (sender['picture'] ?? sender['photo'] ?? '').toString();
       }
     }
+    final rawUserId = json['userId'];
+    final rawRole = json['roleType'];
     return QuoraMessage(
       id: (json['id'] ?? '').toString(),
       userName: (json['userName'] ?? '').toString(),
@@ -295,6 +305,12 @@ class QuoraMessage {
       content: (json['content'] ?? '').toString(),
       isPrimary: json['isPrimary'] == true,
       userPhoto: photo,
+      userId: rawUserId is num
+          ? rawUserId.toInt().toString()
+          : (rawUserId ?? '').toString(),
+      roleType: rawRole is num
+          ? rawRole.toInt()
+          : int.tryParse(rawRole?.toString() ?? '') ?? 0,
     );
   }
 }
