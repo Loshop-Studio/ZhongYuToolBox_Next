@@ -560,18 +560,20 @@ class _ExamQuestionBodyState extends State<ExamQuestionBody> {
   }
 
   /// 作答成功后把答案并进本地详情，避免整页重载导致作答区被清空。
-  void _applyLocalAnswer(List<String> answers) {
+  void _applyLocalAnswer(Map<String, List<String>> submitted) {
     final detail = _detail;
-    if (detail == null) return;
-    final flows = (detail['qstFlows'] as List?) ?? const [];
-    if (flows.isEmpty || flows.first is! Map) return;
-    final uuid = (flows.first as Map)['uuid']?.toString() ?? '';
-    if (uuid.isEmpty) return;
+    if (detail == null || submitted.isEmpty) return;
     final list = <Map<String, dynamic>>[
       for (final item in ((detail['answerList'] as List?) ?? const []))
-        if (item is Map && item['uuid']?.toString() != uuid)
+        if (item is Map && !submitted.containsKey(item['uuid']?.toString()))
           Map<String, dynamic>.from(item),
-      {'uuid': uuid, 'number': 1, 'examAnswers': answers, 'score': 0},
+      for (final entry in submitted.entries)
+        {
+          'uuid': entry.key,
+          'number': 1,
+          'examAnswers': entry.value,
+          'score': 0,
+        },
     ];
     setState(() {
       _detail = <String, dynamic>{
@@ -699,7 +701,7 @@ class _QuestionDetailTabs extends StatelessWidget {
     this.onAskForHelpChanged,
   });
 
-  final void Function(List<String> answers)? onAnswered;
+  final void Function(Map<String, List<String>> answers)? onAnswered;
 
   /// 求讲解切换成功后回传（列表页即时打标记）。
   final ValueChanged<bool>? onAskForHelpChanged;
@@ -902,7 +904,7 @@ class ExamAnswerView extends StatelessWidget {
   });
 
   /// 本地作答成功后回传答案，用于就地刷新（不整页重载）。
-  final void Function(List<String> answers)? onAnswered;
+  final void Function(Map<String, List<String>> answers)? onAnswered;
 
   /// 求讲解切换成功后回传（列表页即时打标记）。
   final ValueChanged<bool>? onAskForHelpChanged;
@@ -998,13 +1000,16 @@ class ExamAnswerView extends StatelessWidget {
               child: _AnswerEditor(
                 taskId: taskId,
                 questionId: questionId,
-                flow: Map<String, dynamic>.from(flows.first as Map),
+                flows: [
+                  for (final flow in flows)
+                    if (flow is Map) Map<String, dynamic>.from(flow),
+                ],
                 itemType: (data['itemType'] as num?)?.toInt() ?? 0,
-                initial: _existingAnswers(flows.first, answers, qstAnswers),
-                onDone: (answers) {
+                initial: _initialAnswers(answers, qstAnswers),
+                onDone: (submitted) {
                   final handler = onAnswered;
                   if (handler != null) {
-                    handler(answers);
+                    handler(submitted);
                   } else {
                     onRetry();
                   }
@@ -1104,18 +1109,28 @@ class ExamAnswerView extends StatelessWidget {
   }
 
   /// 取某一空已有的作答（answerList 优先，其次 qstAnswers）。
-  static List<String> _existingAnswers(
-    Object? flow,
+  /// 已有作答：uuid → 每空答案（answerList 优先，其次 qstAnswers）。
+  static Map<String, List<String>> _initialAnswers(
     Map<String, Map<String, dynamic>> answers,
     Map<String, Map<String, dynamic>> qstAnswers,
   ) {
-    final entry = _answerFor(flow, answers, qstAnswers);
-    final raw = entry?['examAnswers'];
-    if (raw is! List) return const <String>[];
-    return raw
-        .map((e) => e.toString())
-        .where((e) => e.isNotEmpty)
-        .toList();
+    final result = <String, List<String>>{};
+    void collect(Map<String, Map<String, dynamic>> source) {
+      source.forEach((uuid, entry) {
+        if (result.containsKey(uuid)) return;
+        final raw = entry['examAnswers'];
+        if (raw is! List) return;
+        final values = raw
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toList();
+        if (values.isNotEmpty) result[uuid] = values;
+      });
+    }
+
+    collect(answers);
+    collect(qstAnswers);
+    return result;
   }
 
   /// 取某一空的选项列表（判断题 / 选择题）。
@@ -1227,26 +1242,37 @@ class _AskForHelpButtonState extends State<AskForHelpButton> {
 }
 
 /// 未交卷时的作答区：选择题选选项，解答题传图片，最后统一 ExamAnswerAsync。
+/// 未交卷时的作答区：
+/// - 单选 / 多选 / 判断：点选项
+/// - 填空（itemType 4）：每空一个输入框（一题多空）
+/// - 解答 / 作文等：传作答图片
+/// 未交卷时的作答区：
+/// - 单选 / 多选 / 判断：点选项
+/// - 填空（itemType 4）：每个小问一张作答图
+/// - 解答 / 作文等：一张作答图
 class _AnswerEditor extends StatefulWidget {
   const _AnswerEditor({
     required this.taskId,
     required this.questionId,
-    required this.flow,
+    required this.flows,
+    required this.itemType,
     required this.onDone,
-    this.itemType = 0,
-    this.initial = const <String>[],
+    this.initial = const <String, List<String>>{},
   });
 
   final int taskId;
   final int questionId;
-  final Map<String, dynamic> flow;
+
+  /// 这道题的所有空（`qstFlows`）。
+  final List<Map<String, dynamic>> flows;
 
   /// 题型（`itemType`），见 [ExamQuestionType]。
   final int itemType;
 
-  /// 已有作答（接口回带的），作为选中初值。
-  final List<String> initial;
-  final void Function(List<String> answers) onDone;
+  /// 已有作答：uuid → 每空答案。
+  final Map<String, List<String>> initial;
+
+  final void Function(Map<String, List<String>> answers) onDone;
 
   @override
   State<_AnswerEditor> createState() => _AnswerEditorState();
@@ -1254,53 +1280,76 @@ class _AnswerEditor extends StatefulWidget {
 
 class _AnswerEditorState extends State<_AnswerEditor> {
   final Set<String> _picked = <String>{};
-  bool _saving = false;
-  bool _uploading = false;
 
-  /// 解答题：选/拍的作答图，先传 OSS 再随作答提交。
-  String? _imageUrl;
+  /// uuid → 作答图 URL（填空每题一份，解答只有一条）。
+  final Map<String, String> _images = <String, String>{};
+
+  bool _saving = false;
+
+  /// 正在上传的 uuid（用来只禁用对应那一行）。
+  String? _uploadingUuid;
 
   @override
   void initState() {
     super.initState();
-    _picked.addAll(widget.initial);
+    _picked.addAll(widget.initial[_firstUuid] ?? const <String>[]);
+    for (final flow in widget.flows) {
+      final uuid = ExamAnswerView.answerUuid(flow);
+      final existing = widget.initial[uuid];
+      if (existing != null && existing.isNotEmpty) {
+        _images[uuid] = existing.first;
+      }
+    }
     _restoreDraft();
   }
 
+  String get _firstUuid =>
+      widget.flows.isEmpty ? '' : ExamAnswerView.answerUuid(widget.flows.first);
+
+  /// 单选/多选/判断是选项题；填空 / 解答都传作答图。
+  /// 老数据没有 `itemType` 时退回「有 options 就当选项题」。
+  bool get _isChoice {
+    if (widget.itemType > 0) return ExamQuestionType.isChoice(widget.itemType);
+    return ExamAnswerView._optionsOf(widget.flows.firstOrNull).isNotEmpty;
+  }
+
+  /// 填空题一题多空：每个小问各自一张图。
+  bool get _isFill => widget.itemType == ExamQuestionType.fillInBlank;
+
+  bool get _ready => _isChoice ? _picked.isNotEmpty : _images.isNotEmpty;
+
   /// 交卷前接口不一定回带作答，先用本地草稿填回。
   Future<void> _restoreDraft() async {
-    final saved = await ExamAnswerDraftStore.instance.read(
-      widget.taskId,
-      widget.questionId,
-    );
+    Map<String, List<String>>? saved;
+    try {
+      saved = await ExamAnswerDraftStore.instance.read(
+        widget.taskId,
+        widget.questionId,
+      );
+    } catch (_) {
+      return;
+    }
     if (!mounted || saved == null || saved.isEmpty) return;
     setState(() {
-      if (_isImageMode) {
-        _imageUrl = saved.first;
-      } else {
+      if (_isChoice) {
         _picked
           ..clear()
-          ..addAll(saved);
+          ..addAll(saved![_firstUuid] ?? const <String>[]);
+        return;
       }
+      saved!.forEach((uuid, answers) {
+        if (answers.isNotEmpty && !_images.containsKey(uuid)) {
+          _images[uuid] = answers.first;
+        }
+      });
     });
   }
 
-  List<String> get _options => ExamAnswerView._optionsOf(widget.flow);
-
-  /// 题型优先：单选/多选/判断点选项，其余（填空/解答/作文…）传图片。
-  bool get _isImageMode {
-    final type = widget.itemType;
-    if (type > 0) return !ExamQuestionType.isChoice(type);
-    return _options.isEmpty;
-  }
-
-  bool get _ready => _isImageMode ? _imageUrl != null : _picked.isNotEmpty;
-
   /// 拍照 / 相册二选一；桌面端直接弹系统文件框。
-  Future<void> _chooseSource() async {
-    if (_uploading) return;
+  Future<void> _chooseSource(String uuid) async {
+    if (_uploadingUuid != null) return;
     if (context.isDesktopLayout) {
-      await _pickFile();
+      await _pickFile(uuid);
       return;
     }
     final source = await showModalBottomSheet<ImageSource>(
@@ -1324,23 +1373,21 @@ class _AnswerEditorState extends State<_AnswerEditor> {
       ),
     );
     if (source == null || !mounted) return;
-    await _pickAndUpload(source);
+    await _pickAndUpload(uuid, source);
   }
 
-  Future<void> _pickAndUpload(ImageSource source) async {
-    if (_uploading) return;
+  Future<void> _pickAndUpload(String uuid, ImageSource source) async {
     final picked = await ImagePicker().pickImage(
       source: source,
       imageQuality: 88,
       maxWidth: 2000,
     );
     if (picked == null || !mounted) return;
-    await _upload(await picked.readAsBytes(), picked.name);
+    await _upload(uuid, await picked.readAsBytes(), picked.name);
   }
 
   /// 桌面端直接弹系统文件框，不弹拍照 / 相册。
-  Future<void> _pickFile() async {
-    if (_uploading) return;
+  Future<void> _pickFile(String uuid) async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.image,
       withData: true,
@@ -1353,12 +1400,12 @@ class _AnswerEditorState extends State<_AnswerEditor> {
       bytes = await File(file.path!).readAsBytes();
     }
     if (bytes == null) return;
-    await _upload(bytes, file.name);
+    await _upload(uuid, bytes, file.name);
   }
 
-  Future<void> _upload(Uint8List bytes, String fileName) async {
+  Future<void> _upload(String uuid, Uint8List bytes, String fileName) async {
     if (!mounted) return;
-    setState(() => _uploading = true);
+    setState(() => _uploadingUuid = uuid);
     try {
       final url = await OssApi.uploadBytes(
         bytes: bytes,
@@ -1374,39 +1421,55 @@ class _AnswerEditorState extends State<_AnswerEditor> {
         userId: SessionManager.instance.session.userId,
       );
       if (!mounted) return;
-      setState(() => _imageUrl = webpUrl);
+      setState(() => _images[uuid] = webpUrl);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.maybeOf(
         context,
       )?.showSnackBar(SnackBar(content: Text(errorText(e))));
     } finally {
-      if (mounted) setState(() => _uploading = false);
+      if (mounted) setState(() => _uploadingUuid = null);
     }
+  }
+
+  Map<String, List<String>> _collect() {
+    final answers = <String, List<String>>{};
+    if (_isChoice) {
+      if (_picked.isNotEmpty) answers[_firstUuid] = _picked.toList();
+      return answers;
+    }
+    _images.forEach((uuid, url) {
+      if (uuid.isNotEmpty && url.isNotEmpty) {
+        answers[uuid] = <String>[url];
+      }
+    });
+    return answers;
   }
 
   Future<void> _submit() async {
     if (_saving || !_ready) return;
-    final uuid = ExamAnswerView.answerUuid(widget.flow);
-    if (uuid.isEmpty) return;
+    final answers = _collect();
+    if (answers.isEmpty) return;
     setState(() => _saving = true);
     try {
       await ExamApi.answerQuestion(
         taskId: widget.taskId,
         questionId: widget.questionId,
         answers: [
-          (uuid: uuid, answers: [if (_isImageMode) _imageUrl! else ..._picked]),
+          for (final entry in answers.entries)
+            (uuid: entry.key, answers: entry.value),
         ],
       );
-      final submitted = <String>[
-        if (_isImageMode) _imageUrl! else ..._picked,
-      ];
-      await ExamAnswerDraftStore.instance.save(
-        widget.taskId,
-        widget.questionId,
-        submitted,
-      );
-      widget.onDone(submitted);
+      try {
+        await ExamAnswerDraftStore.instance.save(
+          widget.taskId,
+          widget.questionId,
+          answers,
+        );
+      } catch (_) {
+        // 本地草稿失败不影响提交
+      }
+      widget.onDone(answers);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.maybeOf(
@@ -1439,6 +1502,15 @@ class _AnswerEditorState extends State<_AnswerEditor> {
                   fontWeight: FontWeight.w600,
                 ),
               ),
+              if (_isFill && widget.flows.length > 1) ...[
+                const SizedBox(width: 8),
+                Text(
+                  '共 ${widget.flows.length} 空，逐空上传',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
               const Spacer(),
               if (_saving)
                 const SizedBox.square(
@@ -1448,32 +1520,17 @@ class _AnswerEditorState extends State<_AnswerEditor> {
             ],
           ),
           const SizedBox(height: 8),
-          if (_isImageMode)
-            _buildImagePicker(scheme)
+          if (_isChoice)
+            _buildChoice()
+          else if (_isFill)
+            _buildFillImages(scheme, textTheme)
           else
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final option in _options)
-                  FilterChip(
-                    label: Text(option),
-                    selected: _picked.contains(option),
-                    onSelected: (selected) => setState(() {
-                      if (selected) {
-                        _picked.add(option);
-                      } else {
-                        _picked.remove(option);
-                      }
-                    }),
-                  ),
-              ],
-            ),
+            _buildSingleImage(scheme),
           const SizedBox(height: 10),
           Align(
             alignment: Alignment.centerRight,
             child: FilledButton(
-              onPressed: !_ready || _saving || _uploading ? null : _submit,
+              onPressed: !_ready || _saving ? null : _submit,
               child: const Text('完成本题'),
             ),
           ),
@@ -1482,36 +1539,104 @@ class _AnswerEditorState extends State<_AnswerEditor> {
     );
   }
 
-  /// 解答题：选一张作答图，上传后预览。
-  Widget _buildImagePicker(ColorScheme scheme) {
-    final url = _imageUrl;
+  Widget _buildChoice() {
+    final options = ExamAnswerView._optionsOf(widget.flows.firstOrNull);
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final option in options)
+          FilterChip(
+            label: Text(option),
+            selected: _picked.contains(option),
+            onSelected: (selected) => setState(() {
+              if (selected) {
+                _picked.add(option);
+              } else {
+                _picked.remove(option);
+              }
+            }),
+          ),
+      ],
+    );
+  }
+
+  /// 填空：每个小问一张作答图。
+  Widget _buildFillImages(ColorScheme scheme, TextTheme textTheme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final flow in widget.flows)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 52,
+                  child: Text(
+                    '第 ${(flow['number'] as num?)?.toInt() ?? 1} 空',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: _imageCell(
+                    scheme,
+                    ExamAnswerView.answerUuid(flow),
+                    compact: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// 解答题：一张作答图。
+  Widget _buildSingleImage(ColorScheme scheme) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: _imageCell(scheme, _firstUuid, compact: false),
+    );
+  }
+
+  Widget _imageCell(ColorScheme scheme, String uuid, {required bool compact}) {
+    final url = _images[uuid];
+    final uploading = _uploadingUuid == uuid;
     if (url == null) {
       return Align(
         alignment: Alignment.centerLeft,
         child: OutlinedButton.icon(
-          onPressed: _uploading ? null : _chooseSource,
-          icon: _uploading
+          onPressed: uploading ? null : () => _chooseSource(uuid),
+          icon: uploading
               ? const SizedBox.square(
                   dimension: 14,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.add_photo_alternate_outlined, size: 18),
-          label: Text(_uploading ? '上传中…' : '选择作答图片'),
+          label: Text(
+            uploading ? '上传中…' : (compact ? '上传作答图' : '选择作答图片'),
+          ),
         ),
       );
     }
+    final height = compact ? 48.0 : 72.0;
+    final width = compact ? 64.0 : 96.0;
     return Row(
       children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(8),
           child: Image.network(
             url,
-            width: 96,
-            height: 72,
+            width: width,
+            height: height,
             fit: BoxFit.cover,
             errorBuilder: (_, _, _) => Container(
-              width: 96,
-              height: 72,
+              width: width,
+              height: height,
               color: scheme.surfaceContainerHighest,
               alignment: Alignment.center,
               child: const Icon(Icons.broken_image_outlined, size: 16),
@@ -1520,18 +1645,13 @@ class _AnswerEditorState extends State<_AnswerEditor> {
         ),
         const SizedBox(width: 10),
         TextButton(
-          onPressed: _uploading ? null : _chooseSource,
-          child: const Text('重新选择'),
+          onPressed: uploading ? null : () => _chooseSource(uuid),
+          child: Text(uploading ? '上传中…' : '重新选择'),
         ),
       ],
     );
   }
 }
-
-/// 官方作答图存的是 webp，而纯 Dart 没有 webp 编码器；
-/// 把已上传的原图改存成真正的 `.webp` 对象（干净 URL，和官方一致）。
-///
-/// 纯 Dart 没有 webp 编码器，借 OSS 图片处理生成 webp 字节，再重新上传；
 /// 任何一步失败都退回原图 URL。
 Future<String> _asWebpUrl(
   String url, {

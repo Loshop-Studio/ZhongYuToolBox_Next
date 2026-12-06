@@ -548,6 +548,45 @@ void main() {
     expect(ExamAnswerView.answerUuid(null), '');
   });
 
+  testWidgets('填空题：一题多空，每空各自上传一张作答图', (tester) async {
+    final flows = [
+      for (var i = 1; i <= 3; i++)
+        {
+          'uuid': 'u$i',
+          'number': i,
+          'score': 5.0,
+          'qstType': 4,
+          'options': null,
+          'subQuestions': null,
+        },
+    ];
+    await tester.pumpWidget(
+      _host(
+        ExamAnswerView(
+          taskId: 23315692,
+          questionId: 2607311,
+          taskState: 0,
+          detail: {
+            'examAnswered': false,
+            'itemType': 4,
+            'qstFlows': flows,
+            'answerList': <Map<String, dynamic>>[],
+          },
+          loading: false,
+          error: null,
+          onRetry: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('第 1 空'), findsOneWidget);
+    expect(find.text('第 3 空'), findsOneWidget);
+    // 每个小问各自一个上传入口
+    expect(find.text('上传作答图'), findsNWidgets(3));
+  });
+
   testWidgets('没有作答数据时显示空态', (tester) async {
     await tester.pumpWidget(
       _host(

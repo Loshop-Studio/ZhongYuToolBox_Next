@@ -169,7 +169,10 @@ class _ExamDetailPageState extends State<ExamDetailPage>
         _examId = examId;
         _questions = questions;
         _groups = groups;
-        _selectedQuestion = questions.isEmpty ? 0 : questions.first.id;
+        // 保留当前小题（返回时重新拉一遍数据，别把选中项冲回第一题）
+        _selectedQuestion = questions.any((q) => q.id == _selectedQuestion)
+            ? _selectedQuestion
+            : (questions.isEmpty ? 0 : questions.first.id);
         _overview = overview;
         _analysis = analysis;
         _review = review;
@@ -828,9 +831,11 @@ class _ExamDetailPageState extends State<ExamDetailPage>
   }
 
   /// 移动端：点小题进整页详情（和桌面右栏一致，不再用底部抽屉）。
-  Future<void> _openQuestionPage(int id, String title) {
+  /// 移动端：点小题进整页详情（和桌面右栏一致，不再用底部抽屉）。
+  /// 返回后重新拉一次详情，让「求讲解 / 已完成」标记即时反映到题目列表。
+  Future<void> _openQuestionPage(int id, String title) async {
     setState(() => _selectedQuestion = id);
-    return Navigator.of(context).push<void>(
+    await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => ExamQuestionPage(
           taskId: widget.taskId,
@@ -841,6 +846,8 @@ class _ExamDetailPageState extends State<ExamDetailPage>
         ),
       ),
     );
+    if (!mounted) return;
+    await _load();
   }
 
   // ---------- 概览 ----------
