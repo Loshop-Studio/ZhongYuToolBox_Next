@@ -129,6 +129,10 @@ class _ZhongYuAppState extends State<ZhongYuApp> with WidgetsBindingObserver {
     // 文件没替换，都会留下标记，这里读一次并清掉。
     try {
       _failedUpdateHint = await UpdateService.consumeFailedUpdateMarker();
+      if (_failedUpdateHint) {
+        // 记到本次会话：下次点更新时直接改用安装包，不再重复失败一次
+        UpdateService.lastAutoUpdateFailed = true;
+      }
     } catch (_) {
       /* 忽略 */
     }

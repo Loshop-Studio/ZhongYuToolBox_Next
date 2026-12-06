@@ -53,8 +53,11 @@ class UpdateService {
     return target.path;
   }
 
-  /// 安装目录是否可直接写。装在 Program Files 时普通权限写不进去，
-  /// 增量解压会触发 UAC 重新执行，失败率很高 —— 这种情况改走安装包。
+  /// 上一次自更新是否失败（由启动时的 pending 标记判定）。
+  /// 失败过就说明「增量替换 + 提权」这条路在这台机器上走不通，改用安装包。
+  static bool lastAutoUpdateFailed = false;
+
+  /// 安装目录是否可直接写（仅用于诊断展示，不再决定更新方式）
   static bool canWriteInstallDir() {
     if (!Platform.isWindows) return true;
     try {

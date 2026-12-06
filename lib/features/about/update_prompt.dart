@@ -63,11 +63,11 @@ class UpdatePrompt {
       await openDownloadPage();
       return;
     }
-    // Windows 装在 Program Files 时解压需要管理员，走安装包（静默安装）更稳；
-    // 便携版 / 用户目录仍用增量包，省流量。
+    // Windows：默认走增量包（更新器会用 Update.ps1 自己申请提权，9 MB 就够）。
+    // 只有当上一次自更新被判定为「没生效」时，才改用安装包兜底（~68 MB，但更稳）。
     final useInstaller = Platform.isWindows &&
         result.assets.containsKey('installer') &&
-        !UpdateService.canWriteInstallDir();
+        UpdateService.lastAutoUpdateFailed;
     final asset = useInstaller
         ? result.assets['installer']!
         : result.preferredAsset;
