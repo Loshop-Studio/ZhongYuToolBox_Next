@@ -164,6 +164,41 @@ class UpdateService {
 
     final exePath = Platform.resolvedExecutable;
     final installDir = File(exePath).parent.path;
+
+    // 首选自带的原生更新器（zhongyu_updater.exe）：不依赖 PowerShell，
+    // 没有执行策略、编码、杀软误报这些坑，必要时自己 runas 提权。
+    final nativeUpdater = File(
+      '$installDir${Platform.pathSeparator}zhongyu_updater.exe',
+    );
+    if (nativeUpdater.existsSync()) {
+      await Process.start(
+        nativeUpdater.path,
+        <String>[
+          '-pid',
+          '$pid',
+          '-zip',
+          zipPath,
+          '-dir',
+          installDir,
+          '-exe',
+          'zhongyu_toolbox.exe',
+          if (version.isNotEmpty) ...<String>['-version', version],
+        ],
+        mode: ProcessStartMode.detached,
+      );
+      debugPrint('[update] 使用 zhongyu_updater.exe 更新');
+      return;
+    }
+
+    // 兜底：老版本安装包里没有 exe 时，继续用 PowerShell 脚本
+    await _applyWithPowerShell(zipPath, installDir, version);
+  }
+
+  static Future<void> _applyWithPowerShell(
+    String zipPath,
+    String installDir,
+    String version,
+  ) async {
     final scriptDir = Directory(
       '${Directory.systemTemp.path}${Platform.pathSeparator}tb-update',
     );
