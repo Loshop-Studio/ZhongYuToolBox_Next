@@ -79,8 +79,19 @@ class UpdatePrompt {
       } else if (updateZip != null && updateZip.url.isNotEmpty) {
         asset = updateZip;
       } else {
-        asset = installer ?? result.assets['portable'];
-        runInstaller = asset != null && asset.url.endsWith('.exe');
+        // 没有增量包时：装在 Program Files 的走 setup.exe（自带提权/注册表/重启），
+        // 便携版（用户目录）继续用全量 zip 覆盖，避免被另装一份到 Program Files。
+        final installDir = File(Platform.resolvedExecutable).parent.path;
+        final inProgramFiles = installDir
+            .toLowerCase()
+            .contains('program files');
+        if (inProgramFiles && installer != null && installer.url.isNotEmpty) {
+          asset = installer;
+          runInstaller = true;
+        } else {
+          asset = result.assets['portable'] ?? installer;
+          runInstaller = asset != null && asset.url.endsWith('.exe');
+        }
       }
     } else {
       asset = result.preferredAsset;
