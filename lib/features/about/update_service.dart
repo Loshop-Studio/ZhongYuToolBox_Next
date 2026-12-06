@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/config/app_config.dart';
 import '../../data/api/tb_api.dart';
 
 /// 下载并应用更新。
@@ -51,6 +52,49 @@ class UpdateService {
     }
     return target.path;
   }
+
+  /// Windows：记录「正在从 from 升到 to」，下次启动用来判断更新到底有没有生效。
+  static Future<void> markPendingUpdate({
+    required String from,
+    required String to,
+  }) async {
+    try {
+      final file = _pendingFile();
+      final dir = file.parent;
+      if (!dir.existsSync()) dir.createSync(recursive: true);
+      await file.writeAsString(
+        jsonEncode({'from': from, 'to': to, 'at': DateTime.now().toIso8601String()}),
+        flush: true,
+      );
+    } catch (_) {
+      /* 标记失败不影响更新 */
+    }
+  }
+
+  /// 读取并清除上次更新的标记；返回 true 表示「上次更新没生效」
+  /// （当前版本仍是 from，而不是 to）。
+  static Future<bool> consumeFailedUpdateMarker() async {
+    try {
+      final file = _pendingFile();
+      if (!file.existsSync()) return false;
+      final raw = await file.readAsString();
+      file.deleteSync();
+      final data = jsonDecode(raw);
+      if (data is! Map) return false;
+      final from = (data['from'] ?? '').toString();
+      final to = (data['to'] ?? '').toString();
+      final current = AppConfig.effectiveVersion;
+      if (from.isEmpty || to.isEmpty || current == to) return false;
+      return current == from;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static File _pendingFile() => File(
+    '${Directory.systemTemp.path}${Platform.pathSeparator}tb-update'
+    '${Platform.pathSeparator}pending.json',
+  );
 
   /// Windows：启动更新器（当前进程随后需要退出）
   /// [version] 用于更新「应用和功能」里的卸载条目版本号（增量更新不会跑安装器）。

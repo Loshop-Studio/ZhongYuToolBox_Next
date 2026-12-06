@@ -22,6 +22,23 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# 排查用日志：更新器由 App 拉起，出了问题用户侧看不到任何输出，
+# 统一写到 %TEMP%\tb-update\update.log 里。
+$script:LogFile = Join-Path $env:TEMP 'tb-update\update.log'
+function Write-Log {
+    param([string]$Message)
+    try {
+        $dir = Split-Path -Parent $script:LogFile
+        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+        Add-Content -LiteralPath $script:LogFile -Encoding UTF8 -Value (
+            '[{0}] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
+        )
+    } catch {
+        # 日志失败不能影响更新
+    }
+}
+Write-Log "开始：pid=$ProcessId zip=$Zip dir=$Dir exe=$Exe version=$Version"
+
 function Wait-MainProcessExit {
     $deadline = (Get-Date).AddMinutes(3)
     while ((Get-Date) -lt $deadline) {
@@ -71,7 +88,10 @@ try {
     [void](Wait-MainProcessExit)
     Start-Sleep -Milliseconds 800
 
+    $zipSize = (Get-Item -LiteralPath $Zip).Length
+    Write-Log "解压开始：$Zip ($zipSize bytes) -> $Dir"
     Expand-Archive -LiteralPath $Zip -DestinationPath $Dir -Force
+    Write-Log '解压完成'
 
     $manifestPath = Join-Path $Dir 'manifest.json'
     if (Test-Path -LiteralPath $manifestPath) {
@@ -90,10 +110,11 @@ try {
         Remove-Item -LiteralPath $manifestPath -Force -ErrorAction SilentlyContinue
     }
 
-    Update-UninstallEntry -InstallDir $Dir -NewVersion $Version
+    try { Update-UninstallEntry -InstallDir $Dir -NewVersion $Version } catch { Write-Log "同步卸载信息失败：$_" }
 
     $exePath = Join-Path $Dir $Exe
     if (Test-Path -LiteralPath $exePath) {
+        Write-Log "重启主程序：$exePath"
         Start-Process -FilePath $exePath -WorkingDirectory $Dir
     }
 } catch [System.UnauthorizedAccessException], [System.IO.IOException] {
@@ -110,11 +131,14 @@ try {
         $elevArgs += @('-Version', "`"$Version`"")
     }
     $elevArgs = $elevArgs -join ' '
+    Write-Log '解压遇到权限问题，尝试以管理员身份重新执行'
     try {
         Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $elevArgs
     } catch {
+        Write-Log "提权失败：$_"
         Write-Error "更新失败（需要管理员权限，但提权被拒绝）: $_"
     }
 } catch {
+    Write-Log "更新失败：$_"
     Write-Error "更新失败: $_"
 }

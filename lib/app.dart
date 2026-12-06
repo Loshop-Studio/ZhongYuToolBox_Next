@@ -18,6 +18,7 @@ import 'core/web/webview_prefs.dart';
 import 'data/api/tb_api.dart';
 import 'features/about/force_update_page.dart';
 import 'features/about/update_prompt.dart';
+import 'features/about/update_service.dart';
 import 'features/auth/block_page.dart';
 import 'features/resources/cloud_note_text_font.dart';
 import 'router.dart';
@@ -34,9 +35,12 @@ class _ZhongYuAppState extends State<ZhongYuApp> with WidgetsBindingObserver {
   bool _ready = false;
   ForceUpdateInfo? _forceUpdate;
 
-  /// 启动时检测到的「可选更新」：不拦截，但会弹一次「下载更新 / 暂不」的对话框
+  /// 可选更新：不拦截，但会弹一次「下载更新 / 暂不」的对话框
   TbUpdateResult? _optionalUpdate;
   bool _optionalUpdateShown = false;
+
+  /// 上次自更新没生效（更新器没跑起来 / 被 UAC 拦下 / 文件没替换）
+  bool _failedUpdateHint = false;
 
   static const Locale _locale = Locale('zh', 'CN');
   static const List<LocalizationsDelegate<dynamic>> _delegates = [
@@ -121,6 +125,14 @@ class _ZhongYuAppState extends State<ZhongYuApp> with WidgetsBindingObserver {
       debugPrint('[MCP] 初始化失败: $error');
     }
 
+    // 上次自更新有没有真的生效（Windows）：更新器没跑起来 / 被 UAC 拦下 /
+    // 文件没替换，都会留下标记，这里读一次并清掉。
+    try {
+      _failedUpdateHint = await UpdateService.consumeFailedUpdateMarker();
+    } catch (_) {
+      /* 忽略 */
+    }
+
     // 启动时检查一次更新：
     // - force=true → 不可关闭的拦截页；
     // - force=false → 首帧后弹一次「下载更新 / 暂不」的对话框（不阻塞使用）。
@@ -154,7 +166,50 @@ class _ZhongYuAppState extends State<ZhongYuApp> with WidgetsBindingObserver {
         unawaited(McpService.instance.ensureAndroidForeground());
       });
       _scheduleOptionalUpdatePrompt();
+      _scheduleFailedUpdateNotice();
     }
+  }
+
+  /// 上次更新没生效时提示一次，并引导去官网手动覆盖安装。
+  void _scheduleFailedUpdateNotice() {
+    if (!_failedUpdateHint) return;
+    _failedUpdateHint = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      for (var i = 0; i < 30 && mounted; i++) {
+        final navContext = rootNavigatorKey.currentContext;
+        if (navContext != null) {
+          // navContext 是本轮刚取的，下面没有跨 await 使用
+          await showDialog<void>(
+            // ignore: use_build_context_synchronously
+            context: navContext,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('上次更新没有完成'),
+              content: const Text(
+                '更新包已经下载，但文件没有被替换。常见原因：安装目录需要管理员权限，'
+                '或者更新过程被安全软件拦截。\n\n'
+                '建议到官网下载安装包手动覆盖安装一次；装到这个版本之后，'
+                '再更新就会走修复过的更新器。',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('知道了'),
+                ),
+                FilledButton(
+                  onPressed: () async {
+                    Navigator.of(dialogContext).pop();
+                    await UpdatePrompt.openDownloadPage();
+                  },
+                  child: const Text('前往官网下载'),
+                ),
+              ],
+            ),
+          );
+          return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    });
   }
 
   /// 可选更新：进入主界面后弹一次「下载更新 / 暂不」，本会话不重复弹。

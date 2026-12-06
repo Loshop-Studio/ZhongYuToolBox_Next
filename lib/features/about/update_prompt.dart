@@ -117,6 +117,11 @@ class UpdatePrompt {
       closeDialog();
 
       if (Platform.isWindows) {
+        // 先记一笔「正在从 x 升到 y」，下次启动就能判断到底成没成
+        await UpdateService.markPendingUpdate(
+          from: AppConfig.effectiveVersion,
+          to: result.latest.version,
+        );
         await UpdateService.applyWindowsUpdate(
           downloadedPath,
           version: result.latest.version,
