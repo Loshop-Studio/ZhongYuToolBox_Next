@@ -104,32 +104,57 @@ void registerQuoraTools(McpToolRegistry registry) {
       name: 'tb_quora_sessions',
       title: '随身答会话列表',
       description:
-          '分页获取会话，可按关键词、分类、学科、关注状态与时间过滤。'
-          'isCollect=true 时改用收藏列表接口。',
+          '分页获取会话，可按关键词、分类、科目、我的/教师视角、问答状态、排序与时间过滤。'
+          'isCollect=true 时改用收藏列表接口（只看科目与收藏时间）。',
       category: '随身答',
       readOnly: true,
       properties: {
         'keyword': strProp('关键词'),
         'catalogId': intProp('分类 id，0 表示全部', defaultValue: 0),
-        'topicId': intProp('学科 id，0 表示全部', defaultValue: 0),
+        'topicId': intProp('科目 id，0 表示全部科目', defaultValue: 0),
         'skip': intProp('跳过条数', defaultValue: 0, minimum: 0),
         'take': intProp('本次返回条数', defaultValue: 20, minimum: 1, maximum: 100),
-        'orderBy': intProp('排序方式', defaultValue: 0),
+        'orderBy': intProp(
+          '排序：0 按更新时间 / 1 按加入时间 / 2 按评论数',
+          defaultValue: 0,
+          minimum: 0,
+          maximum: 2,
+        ),
+        'myStatus': arrayProp(
+          '「我的」多选：0 不限 / 1 我问的 / 2 我回复过 / 3 我未回复 / 4 我未查看',
+          itemType: 'integer',
+        ),
+        'teacherStatus': arrayProp(
+          '「教师」多选：0 不限 / 5 教师发起的 / 6 教师回复过',
+          itemType: 'integer',
+        ),
+        'quoraState': intProp(
+          '问答状态：0 不限 / 1 进行中 / 2 已关闭',
+          defaultValue: 0,
+          minimum: 0,
+          maximum: 2,
+        ),
         'isCollect': boolProp('只看收藏'),
-        'updateStart': strProp('更新时间起点'),
+        'updateStart': strProp('更新时间起点（yyyy-MM-dd HH:mm:ss）'),
         'updateEnd': strProp('更新时间终点'),
-        'joinStart': strProp('参与时间起点'),
-        'joinEnd': strProp('参与时间终点'),
+        'joinStart': strProp('加入时间起点（yyyy-MM-dd HH:mm:ss）'),
+        'joinEnd': strProp('加入时间终点'),
+        'collectStart': strProp('收藏时间起点（仅 isCollect=true 时生效）'),
+        'collectEnd': strProp('收藏时间终点（仅 isCollect=true 时生效）'),
       },
       run: (call) async {
         final skip = call.intOr('skip', 0);
         final take = call.intOr('take', 20);
+        final myStatus = _filterKeys(call.intList('myStatus'));
+        final teacherStatus = _filterKeys(call.intList('teacherStatus'));
         final sessions = call.boolOr('isCollect')
             ? await QuoraApi.getCollectSessions(
                 keyword: call.optString('keyword') ?? '',
                 topicId: call.intOr('topicId', 0),
                 skip: skip,
                 take: take,
+                collectStart: call.optString('collectStart') ?? '',
+                collectEnd: call.optString('collectEnd') ?? '',
               )
             : await QuoraApi.getSessions(
                 keyword: call.optString('keyword') ?? '',
@@ -138,6 +163,9 @@ void registerQuoraTools(McpToolRegistry registry) {
                 orderBy: call.intOr('orderBy', 0),
                 skip: skip,
                 take: take,
+                justWatch: myStatus,
+                justWatchByTeacher: teacherStatus,
+                quoraState: call.intOr('quoraState', 0),
                 updateStart: call.optString('updateStart') ?? '',
                 updateEnd: call.optString('updateEnd') ?? '',
                 joinStart: call.optString('joinStart') ?? '',
@@ -373,6 +401,12 @@ void registerQuoraTools(McpToolRegistry registry) {
       },
     ),
   ]);
+}
+
+/// 与官方一致：空列表按「不限」（0）处理，且「不限」不与其它键共存。
+List<int> _filterKeys(List<int> keys) {
+  if (keys.isEmpty || keys.contains(0)) return const <int>[0];
+  return keys.toSet().toList()..sort();
 }
 
 Map<String, Object?> _catalogJson(QuoraCatalog catalog) => {

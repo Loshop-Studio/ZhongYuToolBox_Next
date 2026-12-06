@@ -34,7 +34,7 @@ void main() {
       MaterialApp(
         home: AssessmentPage(
           tasksLoader: (page, listType) async =>
-              (items: List<ExamTask>.of(tasks), total: tasks.length),
+              (items: List<ExamTask>.of(tasks), total: tasks.length, fetched: tasks.length),
           detailBuilder: (task) => Center(child: Text('exam-${task.id}')),
         ),
       ),
@@ -57,5 +57,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('exam-1'), findsNothing);
     expect(find.text('从左侧选择一个测评'), findsOneWidget);
+  });
+
+  testWidgets('搜索：点按钮展开输入框，再点一下收起', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AssessmentPage(
+          tasksLoader: (page, listType) async =>
+              (items: List<ExamTask>.of(tasks), total: tasks.length, fetched: tasks.length),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(TabBar), findsOneWidget);
+
+    await tester.tap(find.byTooltip('搜索'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+    // Tab 不被搜索框挤掉
+    expect(find.byType(TabBar), findsOneWidget);
+
+    await tester.tap(find.byTooltip('收起搜索'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(TabBar), findsOneWidget);
   });
 }

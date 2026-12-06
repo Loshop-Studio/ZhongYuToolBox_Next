@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/config/app_config.dart';
 import '../../data/api/tb_api.dart';
+import '../../shared/widgets/tb_progress.dart';
 import 'update_service.dart';
 
 /// 更新弹窗与下载流程的公共入口（普通更新 + 强制更新都走这里）。
@@ -34,10 +35,7 @@ class UpdatePrompt {
               ),
               if (result.latest.changelog.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                Text(
-                  result.latest.changelog,
-                  style: theme.textTheme.bodySmall,
-                ),
+                Text(result.latest.changelog, style: theme.textTheme.bodySmall),
               ],
             ],
           ),
@@ -94,16 +92,12 @@ class UpdatePrompt {
           return PopScope(
             canPop: false,
             child: AlertDialog(
-              title: const Text('正在下载更新'),
               content: ValueListenableBuilder<double>(
                 valueListenable: progress,
-                builder: (_, value, _) => Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    LinearProgressIndicator(value: value > 0 ? value : null),
-                    const SizedBox(height: 12),
-                    Text('${(value * 100).toStringAsFixed(0)}%'),
-                  ],
+                builder: (_, value, _) => TbProgressView(
+                  label: '正在下载更新',
+                  value: value > 0 ? value : null,
+                  size: 76,
                 ),
               ),
             ),
@@ -139,15 +133,12 @@ class UpdatePrompt {
       final message = '$error';
       // 已下好包、只是没拿到「安装未知应用」权限：给一个「重试安装」直接再拉一次安装器
       final path = downloadedPath;
-      final canRetry = Platform.isAndroid &&
-          path != null &&
-          message.contains('安装未知应用');
+      final canRetry =
+          Platform.isAndroid && path != null && message.contains('安装未知应用');
       await _showError(
         context,
         message,
-        onRetry: canRetry
-            ? () => UpdateService.installAndroidApk(path)
-            : null,
+        onRetry: canRetry ? () => UpdateService.installAndroidApk(path) : null,
       );
     }
   }

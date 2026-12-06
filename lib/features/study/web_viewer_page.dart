@@ -14,6 +14,7 @@ import '../../core/web/image_preview_bridge.dart';
 import '../../core/web/js_bridge.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/plugin_actions.dart';
+import '../../shared/widgets/tb_progress.dart';
 import 'attachment_opener.dart';
 
 enum _LoadMode { probing, url, data }
@@ -127,10 +128,7 @@ class _WebViewerPageState extends State<WebViewerPage> {
             tooltip: '下载',
             onPressed: _saving ? null : _save,
             icon: _saving
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                ? const TbCircularProgress(size: 18, strokeWidth: 2)
                 : const Icon(Icons.download_outlined),
           ),
           PluginActionButton(

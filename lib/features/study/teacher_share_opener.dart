@@ -11,6 +11,7 @@ import '../../core/util/urls.dart';
 import '../../data/models/teacher_share.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/image_preview.dart';
+import '../../shared/widgets/tb_progress.dart';
 
 /// 打开一条「教师分享」内容的统一入口。
 ///
@@ -213,18 +214,7 @@ Future<T> _withProgress<T>(
       useRootNavigator: true,
       builder: (ctx) => PopScope(
         canPop: false,
-        child: AlertDialog(
-          content: Row(
-            children: [
-              const SizedBox.square(
-                dimension: 22,
-                child: CircularProgressIndicator(strokeWidth: 2.5),
-              ),
-              const SizedBox(width: 16),
-              Expanded(child: Text(message)),
-            ],
-          ),
-        ),
+        child: AlertDialog(content: TbProgressView(label: message)),
       ),
     ),
   );

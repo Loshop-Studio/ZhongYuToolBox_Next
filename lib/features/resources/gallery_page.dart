@@ -22,6 +22,7 @@ import '../../shared/widgets/common.dart';
 import '../../shared/widgets/fab_menu.dart';
 import '../../shared/widgets/image_preview.dart';
 import '../../shared/widgets/plugin_actions.dart';
+import '../../shared/widgets/tb_progress.dart';
 import 'picture_detail_page.dart';
 
 /// 图库（网格 + 大图查看）
@@ -314,32 +315,77 @@ class GalleryTabState extends State<GalleryTab>
       return;
     }
     setState(() => _uploading = true);
+    final totalBytes = files.fold<int>(
+      0,
+      (sum, file) => sum + file.bytes.length,
+    );
+    final progress = ValueNotifier<(double, int, int)>((0, 0, 0));
     showDialog<void>(
       context: context,
       useRootNavigator: true,
       barrierDismissible: false,
-      builder: (_) => const PopScope(
+      builder: (_) => PopScope(
         canPop: false,
         child: AlertDialog(
-          content: Row(
-            children: [
-              SizedBox.square(
-                dimension: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-              SizedBox(width: 16),
-              Expanded(child: Text('正在上传图片…')),
-            ],
+          content: ValueListenableBuilder<(double, int, int)>(
+            valueListenable: progress,
+            builder: (context, value, _) {
+              final count =
+                  '第 ${(value.$2 + 1).clamp(1, files.length)}/${files.length} 张';
+              return TbProgressView(
+                label: '正在上传图片',
+                value: value.$1 <= 0 ? null : value.$1,
+                detail: value.$3 <= 0
+                    ? count
+                    : '$count · ${formatFileSize(value.$3)}/'
+                          '${formatFileSize(totalBytes)}',
+              );
+            },
           ),
         ),
       ),
     );
     var uploaded = 0;
+    var uploadedBytes = 0;
     try {
-      for (final file in files) {
-        await _uploadOne(file.bytes, file.name);
+      for (var index = 0; index < files.length; index++) {
+        final file = files[index];
+        progress.value = (
+          totalBytes == 0 ? 0 : uploadedBytes / totalBytes,
+          index,
+          uploadedBytes,
+        );
+        await _uploadOne(
+          file.bytes,
+          file.name,
+          onProgress: (sent, total) {
+            if (!mounted) return;
+            // 水印重编码后字节数会变，这里统一按「原始大小 × 本文件进度」
+            // 折算，保证总进度单调、不会来回跳。
+            final fraction = total <= 0 ? 0.0 : (sent / total).clamp(0.0, 1.0);
+            final currentBytes = (fraction * file.bytes.length).round();
+            final overall = totalBytes == 0
+                ? 0.0
+                : (uploadedBytes + currentBytes) / totalBytes;
+            progress.value = (
+              overall.clamp(0.0, 1.0),
+              index,
+              uploadedBytes + currentBytes,
+            );
+          },
+        );
         uploaded++;
+        uploadedBytes += file.bytes.length;
+        progress.value = (
+          totalBytes == 0 ? 0 : uploadedBytes / totalBytes,
+          index + 1,
+          uploadedBytes,
+        );
       }
+      if (!mounted) return;
+      // 让圆环把最后一段缓动走完再关，避免「还没到 100% 就消失」。
+      progress.value = (1, files.length, totalBytes);
+      await Future<void>.delayed(const Duration(milliseconds: 260));
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pop();
       showToast(context, '已上传 $uploaded 张');
@@ -349,6 +395,7 @@ class GalleryTabState extends State<GalleryTab>
       Navigator.of(context, rootNavigator: true).pop();
       showToast(context, errorText(e));
     } finally {
+      progress.dispose();
       if (mounted) setState(() => _uploading = false);
     }
   }
@@ -357,7 +404,11 @@ class GalleryTabState extends State<GalleryTab>
   ///
   /// 上传前先打隐藏水印（学校 + 用户 + 时间），格式随源图：PNG 保持 PNG，
   /// 其余转 JPEG；动图与过小的图按原文件上传。
-  Future<void> _uploadOne(Uint8List bytes, String name) async {
+  Future<void> _uploadOne(
+    Uint8List bytes,
+    String name, {
+    void Function(int sent, int total)? onProgress,
+  }) async {
     final userId = await OssApi.fetchUserId();
     final stamped = await WatermarkService.stampImage(
       bytes,
@@ -371,6 +422,7 @@ class GalleryTabState extends State<GalleryTab>
       userId: userId,
       fc: 'note_v2',
       mime: stamped.mime,
+      onProgress: onProgress,
     );
     final segments = Uri.parse(url).pathSegments;
     final nonce = segments.length >= 2 ? segments[segments.length - 2] : '';

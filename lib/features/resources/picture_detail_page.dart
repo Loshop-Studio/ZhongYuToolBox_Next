@@ -15,6 +15,7 @@ import '../../data/models/picture.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/image_preview.dart';
 import '../../shared/widgets/plugin_actions.dart';
+import '../../shared/widgets/tb_progress.dart';
 import 'gallery_page.dart';
 
 /// 图片详情（复刻 PictureDetailView：大图 + 打开原图 + 下载 + 回收站）
@@ -215,10 +216,7 @@ class _PictureDetailPageState extends State<PictureDetailPage> {
             tooltip: '下载',
             onPressed: _downloading ? null : _download,
             icon: _downloading
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                ? const TbCircularProgress(size: 18, strokeWidth: 2)
                 : const Icon(Icons.download_outlined),
           ),
           IconButton(

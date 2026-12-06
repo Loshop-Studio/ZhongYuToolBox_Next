@@ -5,6 +5,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/util/file_saver.dart';
 import '../../data/api/app_store_api.dart';
 import '../../shared/widgets/common.dart';
+import '../../shared/widgets/tb_progress.dart';
 
 /// 中育应用下载（复刻 AppDownloadsView）
 class AppDownloadsPage extends StatefulWidget {
@@ -73,11 +74,16 @@ class _AppDownloadsPageState extends State<AppDownloadsPage> {
           setState(() => _progress[app.packageName] = received / total);
         },
       );
-      final path = await FileSaver.save(AppStoreApi.fileName(app), result.bytes);
+      final path = await FileSaver.save(
+        AppStoreApi.fileName(app),
+        result.bytes,
+      );
       if (!mounted) return;
       showToast(
         context,
-        path == null ? '已取消保存' : '已保存：$path\nSHA-256：${result.sha256.substring(0, 16)}…',
+        path == null
+            ? '已取消保存'
+            : '已保存：$path\nSHA-256：${result.sha256.substring(0, 16)}…',
       );
     } catch (e) {
       if (!mounted) return;
@@ -162,7 +168,11 @@ class _AppDownloadsPageState extends State<AppDownloadsPage> {
 }
 
 class _AppTile extends StatelessWidget {
-  const _AppTile({required this.app, required this.progress, required this.onDownload});
+  const _AppTile({
+    required this.app,
+    required this.progress,
+    required this.onDownload,
+  });
 
   final OfficialApp app;
   final double? progress;
@@ -189,9 +199,10 @@ class _AppTile extends StatelessWidget {
         ),
         isThreeLine: true,
         trailing: busy
-            ? SizedBox.square(
-                dimension: 28,
-                child: CircularProgressIndicator(value: progress),
+            ? TbCircularProgress(
+                value: progress,
+                size: 30,
+                semanticsLabel: '正在下载 ${app.name}',
               )
             : TextButton(onPressed: onDownload, child: const Text('下载')),
       ),

@@ -6,6 +6,7 @@ import '../../core/config/app_config.dart';
 import '../../core/network/api_exception.dart';
 import '../../data/api/oss_api.dart';
 import '../../shared/widgets/common.dart';
+import '../../shared/widgets/tb_progress.dart';
 import 'cloud_note_api_decrypt_card.dart';
 
 /// 开发工具：OSS 上传测试（复刻 DevelopView）+ 云笔记 API 解密
@@ -109,12 +110,7 @@ class _DevelopPageState extends State<DevelopPage> {
                       FilledButton.icon(
                         onPressed: _uploading ? null : _upload,
                         icon: _uploading
-                            ? const SizedBox.square(
-                                dimension: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
+                            ? const TbCircularProgress(size: 16, strokeWidth: 2)
                             : const Icon(Icons.upload_file),
                         label: const Text('选择文件并上传'),
                       ),

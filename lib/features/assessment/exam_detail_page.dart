@@ -1,27 +1,21 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:developer';
 import 'dart:typed_data';
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
-import '../../core/mcp/mcp_webview_registry.dart';
-import '../../core/network/api_client.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/plugins/plugin_models.dart';
 import '../../core/responsive/breakpoints.dart';
 import '../../core/storage/session_manager.dart';
 import '../../core/util/file_saver.dart';
-import '../../core/web/app_webview_environment.dart';
-import '../../core/web/image_preview_bridge.dart';
 import '../../data/api/exam_api.dart';
 import '../../data/api/exam_mistake_api.dart';
 import '../../data/models/exam.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/html_capture.dart';
 import '../../shared/widgets/plugin_actions.dart';
+import 'exam_question_view.dart';
 import 'exam_review_store.dart';
 import 'exam_sync_service.dart';
 
@@ -32,6 +26,12 @@ class ExamDetailPage extends StatefulWidget {
     required this.taskId,
     required this.name,
     this.embedded = false,
+    this.selectedQuestionId = 0,
+    this.onSelectQuestion,
+    this.onBack,
+    this.onSubmitted,
+    this.extraHelpIds = const <int>{},
+    this.extraAnsweredIds = const <int>{},
   });
 
   final int taskId;
@@ -40,29 +40,50 @@ class ExamDetailPage extends StatefulWidget {
   /// 嵌在测评页右栏时去掉 Scaffold / AppBar，保留题号栏、视图切换和操作。
   final bool embedded;
 
+  /// 三栏模式：当前小题由外层托管，本页只渲染左栏的题目列表。
+  final int selectedQuestionId;
+
+  /// 三栏模式：点小题时回调外层（外层负责滑出测评列表、挂题目详情）。
+  /// 为空表示单页模式，移动端弹底部抽屉。
+  final void Function(int questionId, String title)? onSelectQuestion;
+
+  /// 三栏模式：题目详情打开时，左栏头部显示的返回按钮。
+  final VoidCallback? onBack;
+
+  /// 交卷成功后的回调（外层刷新列表，状态会变成待批改）。
+  final VoidCallback? onSubmitted;
+
+  /// 外层追加的「求过讲解 / 已作答」题目 id（本地刚操作过、还没重拉列表时用）。
+  final Set<int> extraHelpIds;
+  final Set<int> extraAnsweredIds;
+
   @override
   State<ExamDetailPage> createState() => _ExamDetailPageState();
 }
 
-class _ExamDetailPageState extends State<ExamDetailPage> {
+class _ExamDetailPageState extends State<ExamDetailPage>
+    with SingleTickerProviderStateMixin {
   final SessionManager _session = SessionManager.instance;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  final ScrollController _numberScroll = ScrollController();
+  late final TabController _tabController;
 
   bool _loading = true;
   String? _error;
   Map<String, dynamic> _task = <String, dynamic>{};
   int _examId = 0;
   List<ExamQuestion> _questions = <ExamQuestion>[];
+  List<ExamGroup> _groups = <ExamGroup>[];
 
   /// 当前视图：0 题目 / 1 概览 / 2 分析
   int _view = 0;
 
-  /// 当前题目（直接 WebView 加载 `/Question/View/{id}?showAnalysis=true`）
+  /// 当前小题：桌面端挂右栏，移动端弹底部抽屉
   int _selectedQuestion = 0;
-  bool _questionLoading = true;
-  String? _questionError;
-  int _questionReload = 0;
+
+  /// 题目列表里用灰字标出标准答案（右上角「⋯」里切换）
+  bool _showStandardAnswers = false;
+  bool _loadingStandardAnswers = false;
+  final Map<int, String> _standardAnswers = <int, String>{};
 
   Map<String, dynamic>? _overview;
   Map<String, dynamic>? _analysis;
@@ -71,6 +92,7 @@ class _ExamDetailPageState extends State<ExamDetailPage> {
   bool _recognizing = false;
   bool _syncing = false;
   bool _exporting = false;
+  bool _submitting = false;
 
   String? _captureHtml;
   Completer<Uint8List?>? _captureCompleter;
@@ -85,31 +107,20 @@ class _ExamDetailPageState extends State<ExamDetailPage> {
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(length: 3, vsync: this)
+      ..addListener(() {
+        // 抽屉里切换视图时是代码改 index，这里同步回来
+        if (_tabController.indexIsChanging) return;
+        final next = _tabController.index;
+        if (next != _view) setState(() => _view = next);
+      });
     _load();
   }
 
   @override
   void dispose() {
-    _numberScroll.dispose();
+    _tabController.dispose();
     super.dispose();
-  }
-
-  /// 桌面鼠标滚轮只能产生 dy，题号条是横向列表，这里映射成横向滚动
-  void _onNumberPointerSignal(PointerSignalEvent event) {
-    if (event is! PointerScrollEvent) return;
-    if (!_numberScroll.hasClients) return;
-    final delta = event.scrollDelta.dy != 0
-        ? event.scrollDelta.dy
-        : event.scrollDelta.dx;
-    if (delta == 0) return;
-    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
-      final position = _numberScroll.position;
-      final target = (position.pixels + delta).clamp(
-        position.minScrollExtent,
-        position.maxScrollExtent,
-      );
-      _numberScroll.jumpTo(target);
-    });
   }
 
   Future<void> _load() async {
@@ -130,6 +141,7 @@ class _ExamDetailPageState extends State<ExamDetailPage> {
       ).then<Map<String, dynamic>?>((v) => v).catchError((_) => null);
 
       final questions = ExamApi.questionsOf(task);
+      final groups = ExamApi.groupsOf(task);
 
       final overview = await overviewFuture;
       final analysis = await analysisFuture;
@@ -156,9 +168,8 @@ class _ExamDetailPageState extends State<ExamDetailPage> {
         _task = task;
         _examId = examId;
         _questions = questions;
+        _groups = groups;
         _selectedQuestion = questions.isEmpty ? 0 : questions.first.id;
-        _questionLoading = _selectedQuestion > 0;
-        _questionError = null;
         _overview = overview;
         _analysis = analysis;
         _review = review;
@@ -333,7 +344,13 @@ class _ExamDetailPageState extends State<ExamDetailPage> {
           else ...[
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Center(child: _buildViewSelector()),
+              child: Center(
+                child: SizedBox(
+                  width: 232,
+                  height: 44,
+                  child: _buildViewSelector(),
+                ),
+              ),
             ),
             IconButton(
               tooltip: _wrongCount > 0 ? '加入错题本（$_wrongCount 题）' : '加入错题本',
@@ -370,20 +387,32 @@ class _ExamDetailPageState extends State<ExamDetailPage> {
   }
 
   Widget _buildViewSelector() {
-    return SegmentedButton<int>(
-      segments: const [
-        ButtonSegment(value: 0, label: Text('题目')),
-        ButtonSegment(value: 1, label: Text('概览')),
-        ButtonSegment(value: 2, label: Text('分析')),
-      ],
-      selected: {_view},
-      onSelectionChanged: (values) => setState(() => _view = values.first),
-      showSelectedIcon: false,
-      style: const ButtonStyle(
-        visualDensity: VisualDensity.compact,
-        padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
-        textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12)),
+    final scheme = Theme.of(context).colorScheme;
+    return TabBar(
+      controller: _tabController,
+      isScrollable: true,
+      tabAlignment: TabAlignment.start,
+      dividerColor: Colors.transparent,
+      indicatorSize: TabBarIndicatorSize.tab,
+      labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+      labelColor: scheme.onPrimaryContainer,
+      unselectedLabelColor: scheme.onSurfaceVariant,
+      indicator: BoxDecoration(
+        color: scheme.primaryContainer,
+        borderRadius: BorderRadius.circular(999),
       ),
+      labelStyle: Theme.of(
+        context,
+      ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+      unselectedLabelStyle: Theme.of(context).textTheme.labelLarge,
+      onTap: (index) {
+        if (index != _view) setState(() => _view = index);
+      },
+      tabs: const [
+        Tab(text: '题目'),
+        Tab(text: '概览'),
+        Tab(text: '分析'),
+      ],
     );
   }
 
@@ -411,9 +440,16 @@ class _ExamDetailPageState extends State<ExamDetailPage> {
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 6, 6, 0),
+          padding: EdgeInsets.fromLTRB(widget.onBack == null ? 16 : 4, 6, 6, 0),
           child: Row(
             children: [
+              if (widget.onBack != null)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: '返回题目列表',
+                  onPressed: widget.onBack,
+                  icon: const Icon(Icons.arrow_back, size: 20),
+                ),
               Expanded(
                 child: Text(
                   widget.name.isEmpty ? '测评详情' : widget.name,
@@ -439,6 +475,21 @@ class _ExamDetailPageState extends State<ExamDetailPage> {
                 onSelected: _onEmbeddedAction,
                 itemBuilder: (_) => [
                   PopupMenuItem<String>(
+                    value: 'answers',
+                    child: Row(
+                      children: [
+                        Icon(
+                          _showStandardAnswers
+                              ? Icons.check_box
+                              : Icons.check_box_outline_blank,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 10),
+                        const Text('标出标准答案'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem<String>(
                     value: 'sync',
                     enabled: !_syncing,
                     child: _buildMenuItem(
@@ -462,10 +513,10 @@ class _ExamDetailPageState extends State<ExamDetailPage> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
           child: Align(
             alignment: Alignment.centerLeft,
-            child: _buildViewSelector(),
+            child: SizedBox(height: 44, child: _buildViewSelector()),
           ),
         ),
         Divider(
@@ -484,6 +535,8 @@ class _ExamDetailPageState extends State<ExamDetailPage> {
 
   void _onEmbeddedAction(String value) {
     switch (value) {
+      case 'answers':
+        unawaited(_toggleStandardAnswers());
       case 'sync':
         unawaited(_syncMistakes());
       case 'recognize':
@@ -494,6 +547,12 @@ class _ExamDetailPageState extends State<ExamDetailPage> {
   }
 
   int get _wrongCount => _review?.questionIds.length ?? 0;
+
+  /// 任务状态（见 [TaskState]），用来判断有没有交卷。
+  int? get _taskState {
+    final value = _task['taskState'] ?? _task['state'];
+    return value is num ? value.toInt() : null;
+  }
 
   /// 移动端标题栏放不下，收进「⋯」，点开是右侧抽屉
   Widget _buildMoreButton() {
@@ -525,7 +584,10 @@ class _ExamDetailPageState extends State<ExamDetailPage> {
         selected: selected,
         onTap: () {
           Navigator.of(context).pop();
-          setState(() => _view = value);
+          if (_view != value) {
+            setState(() => _view = value);
+            _tabController.index = value;
+          }
         },
       );
     }
@@ -548,6 +610,21 @@ class _ExamDetailPageState extends State<ExamDetailPage> {
             viewTile('题目', Icons.list_alt_outlined, 0),
             viewTile('概览', Icons.dashboard_outlined, 1),
             viewTile('分析', Icons.insights_outlined, 2),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.label_outline),
+              title: const Text('标出标准答案'),
+              subtitle: Text(
+                _loadingStandardAnswers ? '正在读取作答…' : '在题目列表里用灰字显示',
+              ),
+              trailing: _showStandardAnswers
+                  ? Icon(Icons.check, size: 18, color: scheme.primary)
+                  : null,
+              onTap: () {
+                Navigator.of(context).pop();
+                unawaited(_toggleStandardAnswers());
+              },
+            ),
             const Divider(height: 1),
             ListTile(
               leading: const Icon(Icons.playlist_add_check),
@@ -593,139 +670,108 @@ class _ExamDetailPageState extends State<ExamDetailPage> {
     if (_loading) return const LoadingView(text: '正在加载测评…');
     if (_error != null) return ErrorView(message: _error!, onRetry: _load);
 
-    // 嵌在测评页右栏：按右栏实际宽度决定题号条位置。
-    if (widget.embedded) {
-      return LayoutBuilder(
-        builder: (context, constraints) {
-          final compact = constraints.maxWidth < 560;
-          if (compact) {
-            return Column(
-              children: [
-                if (_view == 0) _buildMobileNumbers(),
-                Expanded(child: _buildContent()),
-              ],
-            );
-          }
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_view == 0) ...[
-                SizedBox(width: 128, child: _buildNumberList()),
-                const VerticalDivider(width: 1),
-              ],
-              Expanded(child: _buildContent()),
-            ],
-          );
-        },
-      );
-    }
+    // 概览 / 分析 与题目结构无关，直接铺满
+    if (_view != 0) return _buildContent();
 
-    // 移动端：题号条放顶部横向滚动（放底部容易触发全面屏手势）
-    if (context.isPhoneLayout) {
-      return Column(
-        children: [
-          if (_view == 0) _buildMobileNumbers(),
-          Expanded(child: _buildContent()),
-        ],
-      );
-    }
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final wrong = _review?.questionIds.toSet() ?? const <int>{};
+    // 三栏模式：外层测评页托管当前小题，这里只出题目列表。
+    final staged = widget.onSelectQuestion != null;
+    final list = ExamGroupedQuestionList(
+      groups: _groups,
+      selectedId: staged ? widget.selectedQuestionId : _selectedQuestion,
+      wrongIds: wrong,
+      helpIds: {
+        for (final question in _questions)
+          if (question.askForHelp) question.id,
+        ...widget.extraHelpIds,
+      },
+      answeredIds: {
+        for (final question in _questions)
+          if (question.completed) question.id,
+        ...widget.extraAnsweredIds,
+      },
+      answers: _showStandardAnswers
+          ? _standardAnswers
+          : const <int, String>{},
+      onSelect: (id) {
+        if (staged) {
+          final index = _questions.indexWhere((q) => q.id == id);
+          final number = index >= 0 ? _questions[index].number : 0;
+          widget.onSelectQuestion!(id, number > 0 ? '第 $number 题' : '题目');
+          return;
+        }
+        final index = _questions.indexWhere((q) => q.id == id);
+        final number = index >= 0 ? _questions[index].number : 0;
+        _openQuestionPage(id, number > 0 ? '第 $number 题' : '题目');
+      },
+    );
+    // 未交卷时，列表最下面挂「提交」
+    final state = _taskState;
+    final notSubmitted = state == null || state <= TaskState.toDo;
+    if (!notSubmitted) return list;
+    return Column(
       children: [
-        // 概览 / 分析没有题号可跳，左栏整条收起，右侧铺满
-        if (_view == 0) ...[
-          SizedBox(width: 128, child: _buildNumberList()),
-          const VerticalDivider(width: 1),
-        ],
-        Expanded(child: _buildContent()),
+        Expanded(child: list),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: _submitting ? null : _submitTask,
+                icon: _submitting
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.check),
+                label: Text(_submitting ? '提交中…' : '提交'),
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }
 
-  /// 移动端顶部横向题号条
-  Widget _buildMobileNumbers() {
-    final scheme = Theme.of(context).colorScheme;
-    if (_questions.isEmpty) return const SizedBox.shrink();
-    final wrong = _review?.questionIds.toSet() ?? const <int>{};
-
-    return Container(
-      height: 56,
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
-      ),
-      child: ScrollConfiguration(
-        // 桌面默认不允许鼠标拖动列表，这里放开，和随身答的横向消息条一致
-        behavior: ScrollConfiguration.of(context).copyWith(
-          dragDevices: const {
-            PointerDeviceKind.touch,
-            PointerDeviceKind.mouse,
-            PointerDeviceKind.trackpad,
-            PointerDeviceKind.stylus,
-            PointerDeviceKind.invertedStylus,
-          },
-        ),
-        child: Listener(
-          onPointerSignal: _onNumberPointerSignal,
-          child: ListView.separated(
-            controller: _numberScroll,
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            itemCount: _questions.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (context, index) {
-              final question = _questions[index];
-              final selected = question.id == _selectedQuestion;
-              return InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () => _selectQuestion(question.id),
-                child: Container(
-                  constraints: const BoxConstraints(minWidth: 44),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? scheme.primaryContainer
-                        : scheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: selected ? scheme.primary : Colors.transparent,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _questionNumber(question, index),
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: selected ? scheme.onPrimaryContainer : null,
-                        ),
-                      ),
-                      if (wrong.contains(question.id)) ...[
-                        const SizedBox(width: 4),
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: scheme.error,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              );
-            },
+  /// 交卷：`CompleteAsync`，提交后刷新详情并通知外层列表。
+  Future<void> _submitTask() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('提交测评'),
+        content: const Text('提交后本次作答应视为完成，确定提交吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
           ),
-        ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('提交'),
+          ),
+        ],
       ),
     );
+    if (confirmed != true || !mounted) return;
+    setState(() => _submitting = true);
+    try {
+      await ExamApi.completeTask(taskId: widget.taskId);
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(const SnackBar(content: Text('已提交')));
+      await _load();
+      widget.onSubmitted?.call();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text(errorText(e))));
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   Widget _buildContent() {
@@ -735,178 +781,65 @@ class _ExamDetailPageState extends State<ExamDetailPage> {
       case 2:
         return _buildAnalysis();
       default:
-        return _buildQuestionWeb();
+        return const SizedBox.shrink();
     }
   }
 
-  Widget _buildNumberList() {
-    if (_questions.isEmpty) {
-      return const Center(child: Text('暂无题目', style: TextStyle(fontSize: 12)));
+  /// 「⋯」里切换：题目列表用灰字标出标准答案。
+  Future<void> _toggleStandardAnswers() async {
+    if (_showStandardAnswers) {
+      setState(() => _showStandardAnswers = false);
+      return;
     }
-    final wrong = _review?.questionIds.toSet() ?? const <int>{};
-    final scheme = Theme.of(context).colorScheme;
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: _questions.length,
-      itemBuilder: (context, index) {
-        final question = _questions[index];
-        final selected = question.id == _selectedQuestion;
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          child: Material(
-            color: selected ? scheme.primaryContainer : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: () => _selectQuestion(question.id),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 9,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _questionNumber(question, index),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: selected
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: selected ? scheme.onPrimaryContainer : null,
-                        ),
-                      ),
-                    ),
-                    if (wrong.contains(question.id))
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: scheme.error,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+    setState(() => _showStandardAnswers = true);
+    if (_loadingStandardAnswers || _standardAnswers.length >= _questions.length) return;
+    await _loadStandardAnswers();
+  }
+
+  /// 逐题拉一次作答（只保留选择题/判断题，图片作答跳过），4 路并发。
+  Future<void> _loadStandardAnswers() async {
+    if (_examId <= 0 || _loadingStandardAnswers) return;
+    setState(() => _loadingStandardAnswers = true);
+    try {
+      for (var start = 0; start < _questions.length; start += 4) {
+        if (!mounted) return;
+        final chunk = _questions.skip(start).take(4).toList();
+        await Future.wait(
+          chunk.map((question) async {
+            try {
+              final views = await ExamMistakeApi.officialView(
+                _examId,
+                question.id,
+              );
+              if (views.isEmpty) return;
+              final label = ExamApi.standardAnswerLabel(views.first);
+              if (label != null) _standardAnswers[question.id] = label;
+            } catch (_) {
+              // 单题失败不影响其它题
+            }
+          }),
         );
-      },
-    );
-  }
-
-  String _questionNumber(ExamQuestion question, int index) {
-    final value = question.raw['number'] ?? question.raw['name'];
-    final text = value?.toString() ?? '';
-    return text.isEmpty ? '第 ${index + 1} 题' : text;
-  }
-
-  void _selectQuestion(int id) {
-    if (id <= 0 || id == _selectedQuestion) return;
-    setState(() {
-      _selectedQuestion = id;
-      _questionLoading = true;
-      _questionError = null;
-    });
-  }
-
-  /// 直接 WebView 加载官方单题页（含解析），保真且不用逐题解析 HTML
-  Widget _buildQuestionWeb() {
-    final id = _selectedQuestion;
-    if (id <= 0) {
-      return const EmptyView(icon: Icons.help_outline, text: '请选择题目');
+        if (!mounted) return;
+        setState(() {});
+      }
+    } finally {
+      if (mounted) setState(() => _loadingStandardAnswers = false);
     }
-    final webViewError = AppWebViewEnvironment.initializationError;
-    if (webViewError != null) {
-      return ErrorView(message: webViewError);
-    }
-    final token = _session.session.token;
-    final url = ApiClient.instance.resolveUrl(
-      '/Question/View/$id?showAnalysis=true',
-      null,
-    );
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: InAppWebView(
-            key: ValueKey<String>('$id-$_questionReload'),
-            webViewEnvironment: AppWebViewEnvironment.instance,
-            initialUrlRequest: URLRequest(
-              url: WebUri(url),
-              headers: token.isEmpty
-                  ? null
-                  : {'Authorization': 'Bearer $token'},
-            ),
-            initialSettings: InAppWebViewSettings(
-              javaScriptEnabled: true,
-              transparentBackground: true,
-              supportZoom: true,
-              allowsInlineMediaPlayback: true,
-              mediaPlaybackRequiresUserGesture: true,
-            ),
-            initialUserScripts: UnmodifiableListView<UserScript>([
-              UserScript(
-                source: imagePreviewScript,
-                injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-              ),
-            ]),
-            onWebViewCreated: (controller) {
-              registerImagePreviewHandler(
-                controller,
-                context,
-                tag: 'ExamQuestion',
-              );
-              McpWebViewRegistry.instance.attach(
-                controller,
-                kind: 'exam-question',
-                title: '测评题目',
-                url: url,
-              );
-            },
-            onLoadStop: (controller, uri) {
-              McpWebViewRegistry.instance.markLoaded(controller, url: uri);
-              if (!mounted) return;
-              setState(() {
-                _questionLoading = false;
-                _questionError = null;
-              });
-            },
-            onReceivedError: (controller, request, error) {
-              if (request.isForMainFrame != true) return;
-              if (!mounted) return;
-              setState(() {
-                _questionLoading = false;
-                _questionError = '题目加载失败：${error.description}';
-              });
-            },
-          ),
+  }
+
+  /// 移动端：点小题进整页详情（和桌面右栏一致，不再用底部抽屉）。
+  Future<void> _openQuestionPage(int id, String title) {
+    setState(() => _selectedQuestion = id);
+    return Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ExamQuestionPage(
+          taskId: widget.taskId,
+          examId: _examId,
+          questionId: id,
+          title: title,
+          taskState: _taskState,
         ),
-        if (_questionLoading)
-          const Positioned.fill(
-            child: ColoredBox(
-              color: Colors.white,
-              child: LoadingView(text: '正在加载题目…'),
-            ),
-          ),
-        if (_questionError != null)
-          Positioned.fill(
-            child: ColoredBox(
-              color: Colors.white,
-              child: ErrorView(
-                message: _questionError!,
-                onRetry: () => setState(() {
-                  _questionError = null;
-                  _questionLoading = true;
-                  _questionReload++;
-                }),
-              ),
-            ),
-          ),
-      ],
+      ),
     );
   }
 

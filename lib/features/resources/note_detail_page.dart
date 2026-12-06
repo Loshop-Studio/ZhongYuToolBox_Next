@@ -16,6 +16,7 @@ import '../../data/models/note_resource_local_index.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/image_preview.dart';
 import '../../shared/widgets/plugin_actions.dart';
+import '../../shared/widgets/tb_progress.dart';
 import 'cloud_note_local_document.dart';
 import 'cloud_note_interactive_view.dart';
 import 'note_export_service.dart';
@@ -291,10 +292,7 @@ class _NoteDetailBodyState extends State<NoteDetailBody> {
           TextButton.icon(
             onPressed: _busy == null ? _exportPdf : null,
             icon: _busy == 'pdf'
-                ? const SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                ? const TbCircularProgress(size: 16, strokeWidth: 2)
                 : const Icon(Icons.picture_as_pdf_outlined, size: 18),
             label: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 150),
@@ -309,10 +307,7 @@ class _NoteDetailBodyState extends State<NoteDetailBody> {
             child: TextButton.icon(
               onPressed: _busy == null ? _downloadZip : null,
               icon: _busy == 'zip'
-                  ? const SizedBox.square(
-                      dimension: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
+                  ? const TbCircularProgress(size: 16, strokeWidth: 2)
                   : const Icon(Icons.download_outlined, size: 18),
               label: const Text('下载图片'),
             ),

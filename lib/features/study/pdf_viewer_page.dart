@@ -12,6 +12,7 @@ import '../../core/plugins/plugin_models.dart';
 import '../../core/util/urls.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/plugin_actions.dart';
+import '../../shared/widgets/tb_progress.dart';
 import 'attachment_opener.dart';
 
 /// 原生 PDF 预览：下载到本地缓存后用 PDFium（pdfx）在 Flutter 里绘制。
@@ -244,23 +245,9 @@ class _PdfDocumentViewState extends State<PdfDocumentView> {
   Widget build(BuildContext context) {
     if (_loading) {
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: 180,
-              child: LinearProgressIndicator(
-                value: _progress > 0 ? _progress : null,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              _progress > 0
-                  ? '正在加载 PDF ${(_progress * 100).toStringAsFixed(0)}%'
-                  : '正在加载 PDF…',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
+        child: TbProgressView(
+          label: '正在加载 PDF',
+          value: _progress > 0 ? _progress : null,
         ),
       );
     }
@@ -477,10 +464,7 @@ class _PdfViewerPageState extends State<PdfViewerPage> {
             tooltip: '下载',
             onPressed: _saving ? null : _save,
             icon: _saving
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                ? const TbCircularProgress(size: 18, strokeWidth: 2)
                 : const Icon(Icons.download_outlined),
           ),
           PluginActionButton(

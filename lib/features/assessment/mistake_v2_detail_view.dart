@@ -488,7 +488,7 @@ class _AnswerPanel extends StatelessWidget {
             child: TabBarView(
               children: [
                 _MyAnswerTab(answers: data.answers, flows: data.qstFlows),
-                _SupplementTab(
+                SupplementTab(
                   micros: micros,
                   typicalRight: data.typicalRight,
                   typicalWrong: data.typicalWrong,
@@ -606,7 +606,7 @@ class _MyAnswerTab extends StatelessWidget {
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       itemCount: answers.length,
-      itemBuilder: (context, index) => _AnswerEntry(
+      itemBuilder: (context, index) => AnswerEntry(
         info: answers[index],
         index: index,
         total: answers.length,
@@ -616,18 +616,31 @@ class _MyAnswerTab extends StatelessWidget {
   }
 }
 
-class _AnswerEntry extends StatelessWidget {
-  const _AnswerEntry({
+class AnswerEntry extends StatelessWidget {
+  const AnswerEntry({
+    super.key,
     required this.info,
     required this.index,
     required this.total,
     required this.flows,
+    this.trailing,
+    this.emptyText = '未作答',
+    this.hideWhenEmpty = false,
   });
 
   final Map<String, dynamic> info;
   final int index;
   final int total;
   final List<Map<String, dynamic>> flows;
+
+  /// 没有任何作答/订正内容时整块隐藏（测评里未作答的题用）。
+  final bool hideWhenEmpty;
+
+  /// 右上角附加信息（测评里用来放「实得 / 满分」）。
+  final Widget? trailing;
+
+  /// 没有作答时的占位文案。
+  final String emptyText;
 
   static List<String> _values(Object? value) {
     if (value is! List) return const [];
@@ -672,6 +685,9 @@ class _AnswerEntry extends StatelessWidget {
     final flow = index < flows.length
         ? flows[index]
         : (flows.isNotEmpty ? flows.first : null);
+    // 小标题用大题里的小题号；answerList 的 number 是「第几空」，会重复
+    final flowNumber = (flow?['number'] as num?)?.toInt();
+    final titleNumber = flowNumber ?? number;
     final qstType = (flow?['qstType'] as num?)?.toInt() ?? 0;
     var options = _values(flow?['options']);
     if (options.isEmpty &&
@@ -693,6 +709,7 @@ class _AnswerEntry extends StatelessWidget {
         ? const <String>[]
         : revisedComments;
 
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
@@ -703,12 +720,19 @@ class _AnswerEntry extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (total > 1) ...[
-            Text(
-              '第 $number 问',
-              style: textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+          if (total > 1 || trailing != null) ...[
+            Row(
+              children: [
+                if (total > 1)
+                  Text(
+                    '第 $titleNumber 问',
+                    style: textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                const Spacer(),
+                ?trailing,
+              ],
             ),
             const SizedBox(height: 10),
           ],
@@ -717,6 +741,7 @@ class _AnswerEntry extends StatelessWidget {
             values: mine,
             comments: mineComments,
             options: options,
+            emptyText: emptyText,
           ),
           const SizedBox(height: 14),
           _AnswerSection(
@@ -725,6 +750,7 @@ class _AnswerEntry extends StatelessWidget {
             comments: revisedCommentsToShow,
             grading: grading,
             options: revisedOptions,
+            emptyText: emptyText,
           ),
         ],
       ),
@@ -739,9 +765,11 @@ class _AnswerSection extends StatelessWidget {
     required this.comments,
     this.grading = const [],
     this.options = const [],
+    this.emptyText = '未作答',
   });
 
   final String label;
+  final String emptyText;
   final List<String> values;
   final List<String> comments;
 
@@ -762,11 +790,12 @@ class _AnswerSection extends StatelessWidget {
           style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
-        _AnswerContent(
+        AnswerContent(
           values: values,
           comments: comments,
           grading: grading,
           options: options,
+          emptyText: emptyText,
         ),
       ],
     );
@@ -782,8 +811,9 @@ class _AnswerMedia {
 }
 
 /// 答案内容：把批改 PNG 按索引叠到对应答案图上，文字选项/批注单独展示。
-class _AnswerContent extends StatelessWidget {
-  const _AnswerContent({
+class AnswerContent extends StatelessWidget {
+  const AnswerContent({
+    super.key,
     required this.values,
     required this.comments,
     this.grading = const [],
@@ -1236,8 +1266,9 @@ class _ChoiceAnswerButton extends StatelessWidget {
   }
 }
 
-class _SupplementTab extends StatelessWidget {
-  const _SupplementTab({
+class SupplementTab extends StatelessWidget {
+  const SupplementTab({
+    super.key,
     required this.micros,
     required this.typicalRight,
     required this.typicalWrong,
@@ -1356,7 +1387,7 @@ class _TypicalAnswerCard extends StatelessWidget {
             ),
             const SizedBox(height: 8),
           ],
-          _AnswerContent(
+          AnswerContent(
             values: answers,
             comments: comments,
             emptyText: '暂无内容',

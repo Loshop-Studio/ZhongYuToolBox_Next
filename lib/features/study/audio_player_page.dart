@@ -6,6 +6,7 @@ import '../../core/plugins/plugin_models.dart';
 import '../../core/util/urls.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/plugin_actions.dart';
+import '../../shared/widgets/tb_progress.dart';
 import 'attachment_opener.dart';
 
 class AudioPlayerPage extends StatefulWidget {
@@ -83,10 +84,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
             tooltip: '下载',
             onPressed: _saving ? null : _save,
             icon: _saving
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                ? const TbCircularProgress(size: 18, strokeWidth: 2)
                 : const Icon(Icons.download_outlined),
           ),
           PluginActionButton(

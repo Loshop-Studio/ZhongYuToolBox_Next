@@ -209,6 +209,7 @@ Map<String, Object?> _taskJson(ExamTask task) => {
   'examId': task.id,
   'name': task.name,
   'state': task.state,
+  'taskState': task.taskState,
   'finished': task.finished,
   'subject': task.subject,
   'createTime': task.createTime,

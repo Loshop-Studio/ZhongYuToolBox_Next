@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/util/formatters.dart';
 import '../../shared/widgets/common.dart';
+import '../../shared/widgets/tb_progress.dart';
 import 'pdf_note_service.dart';
 
 /// 把 PDF / 图片合并导入为一条云笔记。
@@ -359,16 +360,15 @@ class _PdfImportPageState extends State<PdfImportPage> {
                 FilledButton.icon(
                   onPressed: (_busy || _picking) ? null : _import,
                   icon: _busy
-                      ? const SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
+                      ? const TbCircularProgress(size: 16, strokeWidth: 2)
                       : const Icon(Icons.upload_file_outlined),
                   label: Text(_busy ? '正在导入…' : '开始导入'),
                 ),
                 const SizedBox(height: 20),
                 if (_status.isNotEmpty) ...[
-                  LinearProgressIndicator(value: _percent / 100),
+                  TbLinearProgress(
+                    value: _percent <= 0 ? null : _percent / 100,
+                  ),
                   const SizedBox(height: 8),
                   Text('$_percent% · $_status'),
                 ],

@@ -10,6 +10,7 @@ import '../../core/util/urls.dart';
 import '../../data/api/teacher_share_api.dart';
 import '../../data/models/note.dart';
 import '../../shared/widgets/common.dart';
+import '../../shared/widgets/tb_progress.dart';
 import '../resources/cloud_note_pdf_exporter.dart';
 import '../resources/cloud_note_text_font.dart';
 import '../resources/note_renderer.dart';
@@ -159,10 +160,7 @@ class _TeacherShareNotePageState extends State<TeacherShareNotePage> {
             tooltip: '导出 PDF',
             onPressed: _loading || _exporting ? null : _exportPdf,
             icon: _exporting
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                ? const TbCircularProgress(size: 18, strokeWidth: 2)
                 : const Icon(Icons.picture_as_pdf_outlined),
           ),
           IconButton(

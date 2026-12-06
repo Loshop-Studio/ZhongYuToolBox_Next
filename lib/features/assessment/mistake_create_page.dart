@@ -15,6 +15,7 @@ import '../../data/api/oss_api.dart';
 import '../../data/models/mistake_filter.dart';
 import '../../data/models/mistake_v2.dart';
 import '../../shared/widgets/common.dart';
+import '../../shared/widgets/tb_progress.dart';
 
 /// 打开「添加错题」：桌面端对话框，移动端页面。
 Future<int?> showCreateMistake(BuildContext context) {
@@ -428,15 +429,8 @@ class _CreateMistakeFormState extends State<_CreateMistakeForm> {
       builder: (_) => PopScope(
         canPop: false,
         child: AlertDialog(
-          content: Row(
-            children: [
-              const SizedBox.square(
-                dimension: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-              const SizedBox(width: 16),
-              Expanded(child: Text(widget.edit ? '正在保存错题…' : '正在上传图片并创建错题…')),
-            ],
+          content: TbProgressView(
+            label: widget.edit ? '正在保存错题…' : '正在上传图片并创建错题…',
           ),
         ),
       ),

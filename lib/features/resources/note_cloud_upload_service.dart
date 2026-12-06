@@ -52,6 +52,12 @@ class NoteCloudUploadService {
     var noteRoot = '';
     var done = 0;
     final total = pages.fold<int>(0, (sum, page) => sum + page.files.length);
+    final totalBytes = pages.fold<int>(
+      0,
+      (sum, page) =>
+          sum + page.files.fold<int>(0, (acc, file) => acc + file.bytes.length),
+    );
+    var uploadedBytes = 0;
 
     for (final page in pages) {
       for (final file in page.files) {
@@ -63,6 +69,19 @@ class NoteCloudUploadService {
           fc: 'note_v2',
           mime: _mimeOf(file.relativePath),
           nonceInput: fileId,
+          // 按字节推进，避免整页传完才跳一次百分比。
+          onProgress: (sent, chunkTotal) {
+            final fraction = chunkTotal <= 0
+                ? 0.0
+                : (sent / chunkTotal).clamp(0.0, 1.0);
+            final overall = totalBytes == 0
+                ? 0.0
+                : (uploadedBytes + fraction * file.bytes.length) / totalBytes;
+            onProgress(
+              (1 + overall * 88).round().clamp(1, 89),
+              '上传中 ${done + 1}/$total',
+            );
+          },
         );
         if (noteRoot.isEmpty) {
           final suffix = '/$relative';
@@ -85,8 +104,11 @@ class NoteCloudUploadService {
           'wasDeleted': false,
         });
         done++;
+        uploadedBytes += file.bytes.length;
         onProgress(
-          (1 + done / total * 88).round().clamp(1, 89),
+          totalBytes == 0
+              ? 89
+              : (1 + uploadedBytes / totalBytes * 88).round().clamp(1, 89),
           '上传中 $done/$total',
         );
       }

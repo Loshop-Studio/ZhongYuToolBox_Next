@@ -304,6 +304,7 @@ Account { id(origin|userId 或临时 uuid), schoolCode, schoolName, userName, pa
 > 已完成（本次追加）：本人发起的会话详情右上「懂了」（`GetSessionById` 判断 `askUserId`，`SetSessionState(state: 2)`）；移除详情页「本地作答 / 本地画板」入口。
 > 已完成（本次追加）：主页「网阅联考」入口 —— `GET /api/dn/GetDnUrl?clientType=2`（`AppName: com.zykj.insight`、`AppVersion: 1`）换取东泥免登录地址，内置 WebView 打开，支持刷新 / 页面后退 / 浏览器打开，失败重试重新取地址。
 > 已完成（本次追加）：主页「问卷调查」入口 —— 内置 WebView 打开学校网页端 `{webServer}/index.html?time=…&apiHost=…&apiToken=…&schoolCode=…#index/questionnaireQuery`（复刻旧版满意度 App 的地址拼装：`webServer` 缺失时把 `apiHost` 的 `api` 段换成 `school`，dev/test 走演示环境）；注入 `window.JsToJava.refreshToken()` 桥，网页 401 时按 refreshToken → 本地凭据重登恢复登录态并带新 token 重载当前路由，自动重载最多 2 次防止死循环。
+> 已完成（本次追加）：随身答「筛选」按官方 APK（`FilterType` / `SessionsReq`）重写，并合并成一个入口 —— AppBar 原「筛选」按钮位置（`Icons.tune` + 数量角标）打开统一面板，宽屏居中弹窗、窄屏底部抽屉；面板内分「科目 / 我的 / 教师 / 加入时间 / 更新时间 / 问答状态 / 排序」七组：科目 4 列网格（`全部科目` + 每次打开都从 `GetQuoraStudentTopicsAsync` 重新拉取的科目），我的与教师按官方逻辑多选（`justWatch` / `justWatchByTeacher`，0=不限），状态与排序单选（`quoraState` / `orderBy` 0 更新时间 / 1 加入时间 / 2 评论数），时间支持 不限 / 本周（周一 00:00:00 起）/ 本月（1 号 00:00:00 起）/ 自定义（日期 + 时间，可只选一端）；收藏列表按官方换成「科目 + 收藏时间」。样式走 MD3E（`Md3eSectionCard` 分组、`Md3ExpressiveIconButton` 关闭、色调 chip、无投影无分隔线、底部淡出遮罩）；「重置」清空全部；MCP `tb_quora_sessions` 同步暴露 `myStatus` / `teacherStatus` / `quoraState` / `orderBy` / 收藏时间参数。
 
 ### 校验结果
 

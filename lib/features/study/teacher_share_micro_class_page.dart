@@ -8,6 +8,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/util/file_saver.dart';
 import '../../core/util/urls.dart';
 import '../../shared/widgets/common.dart';
+import '../../shared/widgets/tb_progress.dart';
 
 /// 「微课」（type 11）播放页。
 ///
@@ -97,10 +98,7 @@ class _TeacherShareMicroClassPageState
             tooltip: '保存资源包',
             onPressed: _saving ? null : _save,
             icon: _saving
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                ? const TbCircularProgress(size: 18, strokeWidth: 2)
                 : const Icon(Icons.download_outlined),
           ),
           const SizedBox(width: 4),

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core/util/urls.dart';
 import '../../data/models/quiz.dart';
 import '../../shared/widgets/content_html_view.dart';
+import '../../shared/widgets/tb_progress.dart';
 import 'quiz_controller.dart';
 
 /// 习题页顶部：标题、作答统计、题号快速跳转。
@@ -543,11 +544,7 @@ class _EssayAnswerArea extends StatelessWidget {
                   ? null
                   : onSubmit,
               child: uploading || controller.submitting
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
+                  ? const TbCircularProgress(size: 18, strokeWidth: 2)
                   : const Text('提交作答'),
             ),
           ),

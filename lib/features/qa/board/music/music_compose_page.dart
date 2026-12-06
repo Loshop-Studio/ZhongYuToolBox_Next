@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../../../../shared/widgets/common.dart';
+import '../../../../shared/widgets/tb_progress.dart';
 import '../lyric/lyric_languages.dart';
 import '../lyric/lyric_templates.dart';
 import '../native/scene_board_writer.dart';
@@ -459,8 +460,9 @@ class _MusicComposePageState extends State<MusicComposePage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        LinearProgressIndicator(
+                        TbLinearProgress(
                           value: _percent == 0 ? null : _percent,
+                          height: 4,
                         ),
                         const SizedBox(height: 4),
                         Text(_stage, style: theme.textTheme.labelSmall),

@@ -15,6 +15,7 @@ import 'package:zy_board_renderer/board_renderer.dart';
 
 import '../../core/responsive/breakpoints.dart';
 import '../../shared/widgets/common.dart';
+import '../../shared/widgets/tb_progress.dart';
 import 'local_board_store.dart';
 import 'qa_board_viewer_page.dart';
 
@@ -1252,13 +1253,10 @@ class _BoardEditorPageState extends State<BoardEditorPage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (_saving)
-                const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white,
-                  ),
+                TbCircularProgress(
+                  size: 18,
+                  strokeWidth: 2,
+                  color: Theme.of(context).colorScheme.onPrimary,
                 )
               else
                 Icon(

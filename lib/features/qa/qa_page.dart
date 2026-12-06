@@ -17,11 +17,13 @@ import '../../data/models/quora.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/fab_menu.dart';
 import '../../shared/widgets/plugin_actions.dart';
+import '../../shared/widgets/tb_progress.dart';
 import 'qa_catalog_editor.dart';
 import 'qa_catalog_picker.dart';
 import 'qa_catalog_tabs.dart';
 import 'qa_detail_page.dart';
-import 'qa_filter_sheet.dart';
+import 'qa_filter_panels.dart';
+import 'qa_filter_state.dart';
 import 'qa_keyword_search.dart';
 import 'qa_session_card.dart';
 import 'qa_unread_store.dart';
@@ -56,11 +58,10 @@ class _QaPageState extends State<QaPage> {
   bool _moving = false;
 
   int _catalogId = 0;
-  int _topicId = 0;
   String _keyword = '';
-  int _watchMode = 0; // 0 全部 / 1 我关注 / 2 已回复 / 3 未回复
-  DateTimeRange? _updateRange;
-  DateTimeRange? _joinRange;
+
+  /// 官方「科目 / 筛选 / 排序」三块的完整筛选条件（见 [QaFilterState]）。
+  QaFilterState _filter = const QaFilterState();
 
   bool _loading = true;
   bool _loadingMore = false;
@@ -118,54 +119,33 @@ class _QaPageState extends State<QaPage> {
     }
   }
 
-  List<int> get _justWatch {
-    switch (_watchMode) {
-      case 1:
-        return const <int>[1];
-      case 2:
-        return const <int>[2];
-      case 3:
-        return const <int>[3];
-      default:
-        return const <int>[1, 2, 3, 4];
-    }
-  }
-
-  String _day(DateTime time) {
-    String pad(int v) => v.toString().padLeft(2, '0');
-    return '${time.year}-${pad(time.month)}-${pad(time.day)}';
-  }
-
-  ({String start, String end}) _range(DateTimeRange? range) {
-    if (range == null) return (start: '', end: '');
-    return (
-      start: '${_day(range.start)}T00:00:00',
-      end: '${_day(range.end)}T23:59:59',
-    );
-  }
-
   bool get _collectMode => _catalogId == QaCatalogTabs.collectId;
 
-  Future<List<QuoraSession>> _fetchSessions({
-    required int skip,
-    required ({String start, String end}) update,
-    required ({String start, String end}) join,
-  }) {
+  Future<List<QuoraSession>> _fetchSessions({required int skip}) {
     if (_collectMode) {
+      // 收藏列表只有「科目 + 收藏时间」，与官方 FilterFavoriteContent 一致。
+      final favorite = _filter.favorite.apiRange();
       return QuoraApi.getCollectSessions(
         keyword: _keyword,
-        topicId: _topicId,
+        topicId: _filter.subjectId,
         skip: skip,
         take: _take,
+        collectStart: favorite.start,
+        collectEnd: favorite.end,
       );
     }
+    final join = _filter.joined.apiRange();
+    final update = _filter.updated.apiRange();
     return QuoraApi.getSessions(
       keyword: _keyword,
       catalogId: _catalogId,
-      topicId: _topicId,
+      topicId: _filter.subjectId,
+      orderBy: _filter.sortKey,
       skip: skip,
       take: _take,
-      justWatch: _justWatch,
+      justWatch: _filter.myRequestKeys,
+      justWatchByTeacher: _filter.teacherRequestKeys,
+      quoraState: _filter.questionState,
       updateStart: update.start,
       updateEnd: update.end,
       joinStart: join.start,
@@ -182,13 +162,7 @@ class _QaPageState extends State<QaPage> {
       _error = null;
     });
     try {
-      final update = _range(_updateRange);
-      final join = _range(_joinRange);
-      final sessions = await _fetchSessions(
-        skip: 0,
-        update: update,
-        join: join,
-      );
+      final sessions = await _fetchSessions(skip: 0);
       if (!mounted) return;
       setState(() {
         _sessions
@@ -200,7 +174,7 @@ class _QaPageState extends State<QaPage> {
       // 未填满可视区时自动续拉（复刻 fillViewport）
       if (_hasMore && _sessions.isNotEmpty) {
         WidgetsBinding.instance.addPostFrameCallback(
-          (_) => _fillViewport(update, join),
+          (_) => _fillViewport(),
         );
       }
     } catch (e) {
@@ -212,16 +186,13 @@ class _QaPageState extends State<QaPage> {
     }
   }
 
-  Future<void> _fillViewport(
-    ({String start, String end}) update,
-    ({String start, String end}) join,
-  ) async {
+  Future<void> _fillViewport() async {
     for (var guard = 0; guard < 30; guard++) {
       if (!mounted || !_hasMore || _loadingMore) return;
       if (_controller.hasClients &&
           _controller.position.maxScrollExtent <=
               _controller.position.viewportDimension + 240) {
-        final loaded = await _loadMorePage(update, join);
+        final loaded = await _loadMorePage();
         if (!loaded) return;
       } else {
         return;
@@ -229,17 +200,10 @@ class _QaPageState extends State<QaPage> {
     }
   }
 
-  Future<bool> _loadMorePage(
-    ({String start, String end}) update,
-    ({String start, String end}) join,
-  ) async {
+  Future<bool> _loadMorePage() async {
     setState(() => _loadingMore = true);
     try {
-      final sessions = await _fetchSessions(
-        skip: _sessions.length,
-        update: update,
-        join: join,
-      );
+      final sessions = await _fetchSessions(skip: _sessions.length);
       if (!mounted) return false;
       setState(() {
         _sessions.addAll(sessions);
@@ -256,7 +220,7 @@ class _QaPageState extends State<QaPage> {
 
   Future<void> _loadMore() async {
     if (_loading || _loadingMore || !_hasMore) return;
-    await _loadMorePage(_range(_updateRange), _range(_joinRange));
+    await _loadMorePage();
   }
 
   @override
@@ -279,13 +243,15 @@ class _QaPageState extends State<QaPage> {
                     ),
                     onPressed: _openMobileSearch,
                   ),
+                // 科目 / 筛选 / 排序合并到这一个入口，位置与之前的筛选按钮一致。
                 IconButton(
                   tooltip: '筛选',
                   icon: Badge(
-                    isLabelVisible: _filterActive,
+                    isLabelVisible: _filter.badgeCount > 0,
+                    label: Text('${_filter.badgeCount}'),
                     child: const Icon(Icons.tune),
                   ),
-                  onPressed: _openFilter,
+                  onPressed: _openFilterPanel,
                 ),
                 const SizedBox(width: 4),
               ],
@@ -352,9 +318,15 @@ class _QaPageState extends State<QaPage> {
                           onSelected: () => openPluginAction(context, action, {
                             'posId': PluginPositions.askPlusBtn,
                             'catalogId': _catalogId,
-                            'topicId': _topicId,
+                            'topicId': _filter.subjectId,
+                            'topicName': _filter.subjectLabel,
                             'keyword': _keyword,
-                            'watchMode': _watchMode,
+                            // 旧字段：保留首个「我的」键值，插件升级期间仍可读。
+                            'watchMode': _filter.myRequestKeys.first,
+                            'myStatus': _filter.myRequestKeys,
+                            'teacherStatus': _filter.teacherRequestKeys,
+                            'questionState': _filter.questionState,
+                            'sortKey': _filter.sortKey,
                           }),
                         ),
                     ],
@@ -366,12 +338,6 @@ class _QaPageState extends State<QaPage> {
       ),
     );
   }
-
-  bool get _filterActive =>
-      _topicId != 0 ||
-      _watchMode != 0 ||
-      _updateRange != null ||
-      _joinRange != null;
 
   Widget _buildCatalogBar() {
     final desktop = context.isDesktopLayout;
@@ -429,10 +395,6 @@ class _QaPageState extends State<QaPage> {
     _searchController.clear();
     _applyKeyword('');
   }
-
-  /// 跟随当前布局宽度，而不是操作系统：
-  /// Windows 窗口缩到移动端宽度时也用抽屉，宽屏时才用弹窗。
-  bool get _filterUsesDialog => context.isDesktopLayout;
 
   /// 重新拉分类，校正 tab 条（改名/删除/排序后）和未读角标。
   ///
@@ -646,22 +608,18 @@ class _QaPageState extends State<QaPage> {
     }
     if (!mounted) return;
 
+    final progress = ValueNotifier<(double?, String)>((null, '正在上传图片'));
     showDialog<void>(
       context: context,
       useRootNavigator: true,
       barrierDismissible: false,
-      builder: (_) => const PopScope(
+      builder: (_) => PopScope(
         canPop: false,
         child: AlertDialog(
-          content: Row(
-            children: [
-              SizedBox.square(
-                dimension: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-              SizedBox(width: 16),
-              Expanded(child: Text('正在上传并搜索…')),
-            ],
+          content: ValueListenableBuilder<(double?, String)>(
+            valueListenable: progress,
+            builder: (context, value, _) =>
+                TbProgressView(label: value.$2, value: value.$1),
           ),
         ),
       ),
@@ -675,7 +633,14 @@ class _QaPageState extends State<QaPage> {
         userId: userId,
         fc: 'quora_v2',
         mime: _imageMime(fileName),
+        onProgress: (sent, total) {
+          if (!mounted) return;
+          final fraction = total <= 0 ? 0.0 : (sent / total).clamp(0.0, 1.0);
+          progress.value = (fraction, '正在上传图片');
+        },
       );
+      if (!mounted) return;
+      progress.value = (null, '正在搜索相似问题…');
       final sessions = await QuoraApi.searchQuora(url);
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pop();
@@ -684,6 +649,8 @@ class _QaPageState extends State<QaPage> {
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pop();
       showToast(context, errorText(e));
+    } finally {
+      progress.dispose();
     }
   }
 
@@ -814,90 +781,31 @@ class _QaPageState extends State<QaPage> {
     }
   }
 
+  /// 科目来自接口 `Quora/GetQuoraStudentTopicsAsync`：每次打开筛选面板都重新
+  /// 拉一次（科目由学校配置，可能随时新增）；失败时沿用上次结果。
   Future<void> _loadTopics() async {
     try {
       final topics = await QuoraApi.getStudentTopics();
       if (!mounted) return;
       setState(() => _topics = topics);
     } catch (_) {
-      // 失败时筛选面板仍可用「全部学科」，下次打开再试。
+      // 失败时面板仍可用「全部科目」与已缓存科目，下次打开再试。
     }
   }
 
-  void _openFilter() {
-    unawaited(_openFilterWithTopics());
-  }
-
-  Future<void> _openFilterWithTopics() async {
-    if (_topics.isEmpty) await _loadTopics();
+  /// 科目 / 筛选 / 排序合并成一个面板；确认后整表重载。
+  Future<void> _openFilterPanel() async {
+    await _loadTopics();
     if (!mounted) return;
-    if (_filterUsesDialog) {
-      await _openFilterDialog();
-    } else {
-      await _openFilterSheet();
-    }
-  }
-
-  Future<void> _openFilterSheet() async {
-    final values = await showModalBottomSheet<QaFilterValues>(
-      context: context,
-      useRootNavigator: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (sheetContext) {
-        final height = MediaQuery.sizeOf(sheetContext).height;
-        return ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: height * 0.86),
-          child: QaFilterSheet(
-            topics: _topics,
-            initialTopicId: _topicId,
-            initialWatchMode: _watchMode,
-            initialUpdateRange: _updateRange,
-            initialJoinRange: _joinRange,
-            onCancel: () => Navigator.of(sheetContext).pop(),
-            onApply: (values) => Navigator.of(sheetContext).pop(values),
-          ),
-        );
-      },
+    final next = await showQaFilterPanel(
+      context,
+      filter: _filter,
+      topics: _topics,
+      collectMode: _collectMode,
     );
-    if (!mounted || values == null) return;
-    _applyFilterValues(values);
-  }
-
-  Future<void> _openFilterDialog() async {
-    final values = await showDialog<QaFilterValues>(
-      context: context,
-      builder: (dialogContext) => Dialog(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 440,
-            maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.82,
-          ),
-          child: QaFilterSheet(
-            topics: _topics,
-            initialTopicId: _topicId,
-            initialWatchMode: _watchMode,
-            initialUpdateRange: _updateRange,
-            initialJoinRange: _joinRange,
-            onCancel: () => Navigator.of(dialogContext).pop(),
-            onApply: (values) => Navigator.of(dialogContext).pop(values),
-          ),
-        ),
-      ),
-    );
-    if (!mounted || values == null) return;
-    _applyFilterValues(values);
-  }
-
-  void _applyFilterValues(QaFilterValues values) {
-    setState(() {
-      _topicId = values.topicId;
-      _watchMode = values.watchMode;
-      _updateRange = values.updateRange;
-      _joinRange = values.joinRange;
-    });
-    _reload();
+    if (next == null || !mounted || next == _filter) return;
+    setState(() => _filter = next);
+    await _reload();
   }
 
   Future<void> _openMobileSearch() async {

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../../shared/widgets/common.dart';
+import '../../../../shared/widgets/tb_progress.dart';
 import '../../quora_board_upload.dart';
 import '../video/video_board_pipeline.dart';
 import '../video/video_extractor.dart';
@@ -373,8 +374,9 @@ class _VideoComposePageState extends State<VideoComposePage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      LinearProgressIndicator(
+                      TbLinearProgress(
                         value: _percent == 0 ? null : _percent,
+                        height: 4,
                       ),
                       const SizedBox(height: 4),
                       Text(_stage, style: theme.textTheme.labelSmall),
@@ -581,7 +583,7 @@ class _VideoComposePageState extends State<VideoComposePage> {
                           part.status == _PartStatus.uploading)
                         Padding(
                           padding: const EdgeInsets.only(top: 6),
-                          child: LinearProgressIndicator(
+                          child: TbLinearProgress(
                             value: part.progress <= 0 ? null : part.progress,
                           ),
                         ),

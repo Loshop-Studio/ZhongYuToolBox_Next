@@ -6,11 +6,14 @@ import '../../core/plugins/plugin_models.dart';
 import '../../core/responsive/breakpoints.dart';
 import '../../data/api/exam_api.dart';
 import '../../data/models/exam.dart';
+import '../../data/models/exam_filter.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/master_detail_stage.dart';
 import '../../shared/widgets/plugin_actions.dart';
 import 'exam_detail_page.dart';
+import 'exam_filter_sheet.dart';
 import 'exam_pending_store.dart';
+import 'exam_question_view.dart';
 
 /// 测评 tab：新测评列表（已完成作业 / 待处理作业 / 全部作业）。
 ///
@@ -20,7 +23,8 @@ class AssessmentPage extends StatefulWidget {
   const AssessmentPage({super.key, this.tasksLoader, this.detailBuilder});
 
   /// 可选：替换任务数据源 / 右侧详情（测试、预览用）。
-  final Future<({List<ExamTask> items, int total})> Function(
+  /// `fetched` 是服务端本页原始条数（未剔除作废项），用于判断还有没有下一页。
+  final Future<({List<ExamTask> items, int total, int fetched})> Function(
     int page,
     int listType,
   )?
@@ -43,6 +47,27 @@ class _AssessmentPageState extends State<AssessmentPage>
   late final TabController _tabController;
   final List<ExamTask> _tasks = <ExamTask>[];
   ExamTask? _selectedTask;
+
+  /// 三栏模式下当前打开的小题；0 表示还停在「题目列表」。
+  int _selectedQuestionId = 0;
+  String _selectedQuestionTitle = '';
+
+  /// 本地刚操作过的「求过讲解 / 已作答」题目，先叠加到列表标记上。
+  final Set<int> _helpOverrides = <int>{};
+  final Set<int> _answeredOverrides = <int>{};
+
+  /// 列表筛选条件；科目选项从已加载的任务里收集（topicId → topicName）。
+  ExamFilter _filter = const ExamFilter();
+  final Map<int, String> _topics = <int, String>{};
+
+  /// 科目 / 年级字典（`User/GetMyTopics`、`Grade/GetAllInCurrentStageAsync`）
+  List<({int id, String name})> _topicOptions = const [];
+  List<({int id, String name})> _gradeOptions = const [];
+
+  /// 内联搜索框：点搜索按钮展开，再点收起。
+  bool _searching = false;
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
   int _listType = 4;
   int _page = 1;
   int _total = 0;
@@ -61,6 +86,7 @@ class _AssessmentPageState extends State<AssessmentPage>
     _tabController.addListener(_onTabChanged);
     _controller.addListener(_onScroll);
     _reload();
+    _loadDictionaries();
   }
 
   @override
@@ -69,6 +95,8 @@ class _AssessmentPageState extends State<AssessmentPage>
     _tabController.dispose();
     _controller.removeListener(_onScroll);
     _controller.dispose();
+    _searchController.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -80,6 +108,10 @@ class _AssessmentPageState extends State<AssessmentPage>
       _listType = type;
       _tasks.clear();
       _selectedTask = null;
+      _selectedQuestionId = 0;
+      _selectedQuestionTitle = '';
+      _helpOverrides.clear();
+      _answeredOverrides.clear();
     });
     _reload();
   }
@@ -91,10 +123,186 @@ class _AssessmentPageState extends State<AssessmentPage>
     }
   }
 
-  Future<({List<ExamTask> items, int total})> _fetchTasks(int page) {
+  Future<({List<ExamTask> items, int total, int fetched})> _fetchTasks(
+    int page,
+  ) {
     final loader = widget.tasksLoader;
     if (loader != null) return loader(page, _listType);
-    return ExamApi.getTasks(page, taskListType: _listType);
+    return ExamApi.getTasks(page, taskListType: _listType, filter: _filter);
+  }
+
+  Widget _buildFilterButton() {
+    return IconButton(
+      tooltip: '筛选',
+      onPressed: _openFilter,
+      icon: Badge(
+        isLabelVisible: _filter.activeCount > 0,
+        label: Text('${_filter.activeCount}'),
+        child: const Icon(Icons.filter_list),
+      ),
+    );
+  }
+
+  Widget _buildSearchButton() {
+    return IconButton(
+      tooltip: _searching ? '收起搜索' : '搜索',
+      onPressed: _toggleSearch,
+      icon: Icon(_searching ? Icons.close : Icons.search),
+    );
+  }
+
+  /// 搜索按钮：点一下展开输入框，再点一下收起并清掉关键词。
+  void _toggleSearch() {
+    if (_searching) {
+      setState(() => _searching = false);
+      _searchFocus.unfocus();
+      _searchController.clear();
+      _applyKeyword('');
+      return;
+    }
+    setState(() => _searching = true);
+    _searchController.text = _filter.keyword ?? '';
+    _searchController.selection = TextSelection.collapsed(
+      offset: _searchController.text.length,
+    );
+    _searchFocus.requestFocus();
+  }
+
+  /// 关键词落到 `_filter` 并回第 1 页重拉，其余筛选条件保留。
+  void _applyKeyword(String value) {
+    final keyword = value.trim();
+    if (keyword == (_filter.keyword ?? '')) return;
+    setState(() {
+      _filter = ExamFilter(
+        topicIds: _filter.topicIds,
+        gradeId: _filter.gradeId,
+        examTaskType: _filter.examTaskType,
+        submitAllow: _filter.submitAllow,
+        startTime: _filter.startTime,
+        endTime: _filter.endTime,
+        keyword: keyword.isEmpty ? null : keyword,
+      );
+      _tasks.clear();
+      _selectedTask = null;
+      _selectedQuestionId = 0;
+      _selectedQuestionTitle = '';
+      _helpOverrides.clear();
+      _answeredOverrides.clear();
+    });
+    _reload();
+  }
+
+  Widget _buildSearchField() {
+    final scheme = Theme.of(context).colorScheme;
+    return TextField(
+      controller: _searchController,
+      focusNode: _searchFocus,
+      autofocus: true,
+      textInputAction: TextInputAction.search,
+      style: Theme.of(context).textTheme.bodyMedium,
+      decoration: InputDecoration(
+        isDense: true,
+        filled: true,
+        fillColor: scheme.surfaceContainerHigh,
+        hintText: '搜索测评名称',
+        hintStyle: Theme.of(
+          context,
+        ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+        prefixIcon: Icon(Icons.search, size: 18, color: scheme.onSurfaceVariant),
+        prefixIconConstraints: const BoxConstraints(minWidth: 36),
+        contentPadding: const EdgeInsets.symmetric(vertical: 10),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(999),
+          borderSide: BorderSide.none,
+        ),
+        suffixIcon: _searchController.text.isEmpty
+            ? null
+            : IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: '清除',
+                onPressed: () {
+                  _searchController.clear();
+                  _applyKeyword('');
+                  setState(() {});
+                },
+                icon: const Icon(Icons.cancel, size: 16),
+              ),
+      ),
+      onChanged: (_) => setState(() {}),
+      onSubmitted: _applyKeyword,
+    );
+  }
+
+  /// 搜索行：单独占一行，展开/收起有高度动画，不挤占上面的 Tab。
+  Widget _buildSearchRow() {
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: !_searching
+          ? const SizedBox(width: double.infinity)
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+              child: _buildSearchField(),
+            ),
+    );
+  }
+
+  /// 记住列表里出现过的科目，作为筛选面板的选项（接口没有单独的科目字典）。
+  void _rememberTopics(Iterable<ExamTask> items) {
+    for (final task in items) {
+      final id = (task.raw['topicId'] as num?)?.toInt() ?? 0;
+      final name = (task.raw['topicName'] ?? '').toString();
+      if (id > 0 && name.isNotEmpty) _topics[id] = name;
+    }
+  }
+
+  /// 拉科目 / 年级字典；失败就退回从任务里收集的科目，不影响列表。
+  Future<void> _loadDictionaries() async {
+    try {
+      final topics = await ExamApi.getTopics();
+      final grades = await ExamApi.getGrades();
+      if (!mounted) return;
+      setState(() {
+        _topicOptions = topics;
+        _gradeOptions = grades;
+      });
+    } catch (_) {
+      // 字典是增强项，失败不提示
+    }
+  }
+
+  Future<void> _openFilter() async {
+    final fallbackTopics = _topics.entries
+        .map((e) => (id: e.key, name: e.value))
+        .toList()
+      ..sort((a, b) => a.id.compareTo(b.id));
+    final result = await showExamFilterSheet(
+      context,
+      current: _filter,
+      topics: _topicOptions.isNotEmpty ? _topicOptions : fallbackTopics,
+      grades: _gradeOptions,
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      // 关键词不在筛选面板里，套用时保留
+      _filter = ExamFilter(
+        topicIds: result.topicIds,
+        gradeId: result.gradeId,
+        examTaskType: result.examTaskType,
+        submitAllow: result.submitAllow,
+        startTime: result.startTime,
+        endTime: result.endTime,
+        keyword: _filter.keyword,
+      );
+      _tasks.clear();
+      _selectedTask = null;
+      _selectedQuestionId = 0;
+      _selectedQuestionTitle = '';
+      _helpOverrides.clear();
+      _answeredOverrides.clear();
+    });
+    _reload();
   }
 
   /// 列表底部：加载中 / 加载更多 / 已全部加载
@@ -151,19 +359,22 @@ class _AssessmentPageState extends State<AssessmentPage>
     try {
       final result = await _fetchTasks(1);
       if (!mounted || seq != _requestSeq) return;
+      _rememberTopics(result.items);
+      // 注入的数据源可能没过滤作废项，这里再兜一层：examState=2 一律不显示。
+      final visible = result.items.where((task) => !task.isQuashed).toList();
       // 待处理列表与底部「测评」tab 角标同源，顺手回填，省一次请求。
       if (_listType == 1) {
         ExamPendingStore.instance.applyCount(
-          result.total > 0 ? result.total : result.items.length,
+          result.total > 0 ? result.total : visible.length,
         );
       }
       setState(() {
         _tasks
           ..clear()
-          ..addAll(result.items);
+          ..addAll(visible);
         _total = result.total;
         _page = 1;
-        _hasMore = _computeHasMore(returned: result.items.length);
+        _hasMore = _computeHasMore(returned: result.fetched);
         _loading = false;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) => _fillViewport(seq));
@@ -183,20 +394,33 @@ class _AssessmentPageState extends State<AssessmentPage>
     try {
       final result = await _fetchTasks(_page + 1);
       if (!mounted || seq != _requestSeq) return;
+      _rememberTopics(result.items);
       final known = _tasks.map(_taskKey).toSet();
       final fresh = <ExamTask>[];
+      var repeated = false;
       for (final task in result.items) {
-        if (known.add(_taskKey(task))) fresh.add(task);
+        if (task.isQuashed) continue;
+        if (!known.add(_taskKey(task))) {
+          repeated = true;
+          continue;
+        }
+        fresh.add(task);
       }
       setState(() {
         if (fresh.isEmpty) {
-          // 后端不支持翻页时会重复返回同一页，这里收尾
-          _hasMore = false;
+          if (repeated) {
+            // 后端不支持翻页时会重复返回同一页，这里收尾
+            _hasMore = false;
+          } else {
+            // 整页都是作废项：跳过这一页继续往下翻
+            _page += 1;
+            _hasMore = _computeHasMore(returned: result.fetched);
+          }
         } else {
           _page += 1;
           _tasks.addAll(fresh);
           if (result.total > _total) _total = result.total;
-          _hasMore = _computeHasMore(returned: result.items.length);
+          _hasMore = _computeHasMore(returned: result.fetched);
         }
         _loadingMore = false;
       });
@@ -224,6 +448,7 @@ class _AssessmentPageState extends State<AssessmentPage>
       appBar: AppBar(
         title: const Text('测评'),
         actions: [
+          if (!desktop) ...[_buildSearchButton(), _buildFilterButton()],
           MergedPluginActionButton(
             posId: PluginPositions.exerciseHome,
             pageContext: {
@@ -267,6 +492,7 @@ class _AssessmentPageState extends State<AssessmentPage>
         constraints: const BoxConstraints(maxWidth: 760),
         child: Column(
           children: [
+            _buildSearchRow(),
             if (!_loading && _error == null && _tasks.isNotEmpty)
               _buildCountLine(),
             Expanded(child: _buildTaskList(desktop: false)),
@@ -288,6 +514,30 @@ class _AssessmentPageState extends State<AssessmentPage>
               children: [
                 Expanded(child: _buildTabBar(scrollable: true)),
                 IconButton.filledTonal(
+                  tooltip: _searching ? '收起搜索' : '搜索',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _toggleSearch,
+                  icon: Icon(_searching ? Icons.close : Icons.search),
+                  style: IconButton.styleFrom(
+                    backgroundColor: scheme.surfaceContainerHigh,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton.filledTonal(
+                  tooltip: '筛选',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _openFilter,
+                  icon: Badge(
+                    isLabelVisible: _filter.activeCount > 0,
+                    label: Text('${_filter.activeCount}'),
+                    child: const Icon(Icons.filter_list),
+                  ),
+                  style: IconButton.styleFrom(
+                    backgroundColor: scheme.surfaceContainerHigh,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                IconButton.filledTonal(
                   tooltip: '刷新',
                   visualDensity: VisualDensity.compact,
                   onPressed: _reload,
@@ -300,6 +550,7 @@ class _AssessmentPageState extends State<AssessmentPage>
               ],
             ),
           ),
+          _buildSearchRow(),
           if (!_loading && _error == null && _tasks.isNotEmpty)
             _buildCountLine(),
           Expanded(child: _buildTaskList(desktop: true)),
@@ -315,20 +566,58 @@ class _AssessmentPageState extends State<AssessmentPage>
                     taskId: selected.id,
                     name: selected.name,
                     embedded: true,
+                    selectedQuestionId: _selectedQuestionId,
+                    onSelectQuestion: (questionId, title) => setState(() {
+                      _selectedQuestionId = questionId;
+                      _selectedQuestionTitle = title;
+                    }),
+                    onBack: _selectedQuestionId > 0 ? _closeQuestion : null,
+                    onSubmitted: _reload,
+                    extraHelpIds: _helpOverrides,
+                    extraAnsweredIds: _answeredOverrides,
                   ),
+            ),
+      detailPane: selected == null || _selectedQuestionId == 0
+          ? null
+          : ExamQuestionPane(
+              taskId: selected.id,
+              examId: selected.examId,
+              questionId: _selectedQuestionId,
+              title: _selectedQuestionTitle,
+              taskState: selected.taskState,
+              onClose: _closeQuestion,
+              onAnswered: (id) =>
+                  setState(() => _answeredOverrides.add(id)),
+              onHelpChanged: (id, value) => setState(() {
+                if (value) {
+                  _helpOverrides.add(id);
+                } else {
+                  _helpOverrides.remove(id);
+                }
+              }),
             ),
     );
   }
 
+  void _closeQuestion() {
+    if (_selectedQuestionId == 0) return;
+    setState(() {
+      _selectedQuestionId = 0;
+      _selectedQuestionTitle = '';
+      _helpOverrides.clear();
+      _answeredOverrides.clear();
+    });
+  }
+
   Widget _buildCountLine() {
+    final keyword = _filter.keyword?.trim() ?? '';
+    final prefix = keyword.isEmpty ? '' : '“$keyword” · ';
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
       child: Align(
         alignment: Alignment.centerLeft,
         child: Text(
-          _total > _tasks.length
-              ? '共 $_total 项，已加载 ${_tasks.length} 项'
-              : '已加载 ${_tasks.length} 项',
+          '$prefix${_total > _tasks.length ? '共 $_total 项，已加载 ${_tasks.length} 项' : '已加载 ${_tasks.length} 项'}',
           style: Theme.of(context).textTheme.labelSmall?.copyWith(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
@@ -361,7 +650,11 @@ class _AssessmentPageState extends State<AssessmentPage>
               onTap: () {
                 if (desktop) {
                   if (_selectedTask?.id == task.id) return;
-                  setState(() => _selectedTask = task);
+                  setState(() {
+                    _selectedTask = task;
+                    _selectedQuestionId = 0;
+                    _selectedQuestionTitle = '';
+                  });
                   return;
                 }
                 context.push(
@@ -402,6 +695,9 @@ class _AssessmentTaskTile extends StatelessWidget {
       if (task.subject.isNotEmpty) task.subject,
       if (task.createTime.isNotEmpty) task.createTime,
     ].join(' · ');
+
+    // 待订正角标：examState 已结束时有效状态是 6，不会再提示订正。
+    final needsRevise = task.effectiveTaskState == TaskState.toCorrect;
 
     return Material(
       color: selected ? scheme.secondaryContainer : scheme.surfaceContainerLow,
@@ -457,7 +753,14 @@ class _AssessmentTaskTile extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 6),
+              if (needsRevise) ...[
+                const SizedBox(width: 8),
+                Text(
+                  '待订正',
+                  style: textTheme.labelSmall?.copyWith(color: secondary),
+                ),
+              ],
+              const SizedBox(width: 4),
               Icon(Icons.chevron_right, size: 18, color: secondary),
             ],
           ),

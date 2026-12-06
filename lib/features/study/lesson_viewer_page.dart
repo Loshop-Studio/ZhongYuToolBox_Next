@@ -6,6 +6,7 @@ import '../../core/plugins/plugin_models.dart';
 import '../../core/util/urls.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/plugin_actions.dart';
+import '../../shared/widgets/tb_progress.dart';
 import 'attachment_opener.dart';
 import 'pdf_viewer_page.dart';
 import 'pptx_viewer_page.dart';
@@ -96,10 +97,7 @@ class _LessonViewerPageState extends State<LessonViewerPage> {
             tooltip: '下载',
             onPressed: _downloading ? null : _download,
             icon: _downloading
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                ? const TbCircularProgress(size: 18, strokeWidth: 2)
                 : const Icon(Icons.download_outlined),
           ),
           PluginActionButton(
@@ -234,10 +232,7 @@ class _UnknownAttachmentView extends StatelessWidget {
                 child: FilledButton.icon(
                   onPressed: downloading ? null : onDownload,
                   icon: downloading
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
+                      ? const TbCircularProgress(size: 18, strokeWidth: 2)
                       : const Icon(Icons.download_outlined),
                   label: Text(downloading ? '正在下载…' : '下载文件'),
                 ),

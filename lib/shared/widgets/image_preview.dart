@@ -11,6 +11,7 @@ import '../../core/storage/image_cache_manager.dart';
 import '../../core/util/file_saver.dart';
 import '../../core/util/urls.dart';
 import 'common.dart';
+import 'tb_progress.dart';
 
 /// 通用图片预览：灰色遮罩 + 手势/Ctrl+滚轮缩放 + 左上关闭 + 右上下载。
 ///
@@ -146,12 +147,11 @@ class _ImagePreviewOverlayState extends State<ImagePreviewOverlay> {
                   tooltip: '下载',
                   onPressed: _saving || !_canDownload ? null : _save,
                   icon: _saving
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
+                      ? const TbCircularProgress(
+                          size: 18,
+                          strokeWidth: 2,
+                          color: Colors.white,
+                          trackColor: Colors.white24,
                         )
                       : const Icon(Icons.download_outlined),
                 ),

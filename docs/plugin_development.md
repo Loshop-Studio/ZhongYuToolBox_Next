@@ -227,7 +227,7 @@ Ask:Detail
 | `Study:Home` | `tabIndex`, `tabName` |
 | `Column:Detail` | `pageId`, `columnId`, `columnName`, `url` |
 | `Column:AttachmentDetail` | `kind`, `url`, `displayUrl`, `name` |
-| `Ask:PlusBtn` | `catalogId`, `topicId`, `keyword`, `watchMode` |
+| `Ask:PlusBtn` | `catalogId`, `topicId`, `topicName`, `keyword`, `watchMode`, `myStatus`, `teacherStatus`, `questionState`, `sortKey` |
 | `Ask:Detail` | `sessionId`, `askUserPhoto`, `selectedIndex`, `messages` |
 
 ## 稳定性约束
@@ -409,7 +409,7 @@ macOS/Linux：
 | Study:Home | tabIndex、tabName |
 | Column:Detail | pageId、columnId、columnName、url |
 | Column:AttachmentDetail | kind、url、displayUrl、name |
-| Ask:PlusBtn | catalogId、topicId、keyword、watchMode |
+| Ask:PlusBtn | catalogId、topicId、topicName、keyword、watchMode、myStatus、teacherStatus、questionState、sortKey |
 | Ask:Detail | sessionId、askUserPhoto、selectedIndex、messages |
 
 上述字段是当前宿主提供的常见字段，不是永远固定的完整协议。未知字段必须忽略，缺少字段必须正常处理。

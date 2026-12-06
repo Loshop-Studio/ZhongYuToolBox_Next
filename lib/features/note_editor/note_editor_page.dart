@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/lifecycle/app_exit.dart';
 import '../../core/util/file_saver.dart';
+import '../../shared/widgets/tb_progress.dart';
 import '../resources/cloud_note_local_preview_page.dart';
 import 'mdb/note_mdb_exporter.dart';
 import 'mdb/note_mdb_importer.dart';
@@ -214,17 +215,13 @@ class _NoteEditorPageState extends State<NoteEditorPage> {
         builder: (context) {
           dialogContext = context;
           return AlertDialog(
-            title: const Text('上传到云端'),
             content: ValueListenableBuilder<(int, String)>(
               valueListenable: progress,
-              builder: (context, value, _) => Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  LinearProgressIndicator(value: value.$1 / 100),
-                  const SizedBox(height: 12),
-                  Text(value.$2),
-                ],
+              builder: (context, value, _) => TbProgressView(
+                label: '上传到云端',
+                value: value.$1 <= 0 ? null : value.$1 / 100,
+                detail: value.$2,
+                size: 76,
               ),
             ),
           );

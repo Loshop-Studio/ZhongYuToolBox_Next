@@ -12,6 +12,7 @@ import '../../core/plugins/plugin_models.dart';
 import '../../core/plugins/plugin_source_models.dart';
 import '../../core/theme/app_motion.dart';
 import '../../shared/widgets/common.dart';
+import '../../shared/widgets/tb_progress.dart';
 import 'plugin_accounts_page.dart';
 
 class PluginManagerPage extends StatefulWidget {
@@ -415,10 +416,7 @@ class _PluginManagerPageState extends State<PluginManagerPage>
             onPressed: _addingSource ? null : _addSource,
             tooltip: '添加索引源',
             icon: _addingSource
-                ? const SizedBox.square(
-                    dimension: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                ? const TbCircularProgress(size: 20, strokeWidth: 2)
                 : const Icon(Icons.add),
           ),
         ),
@@ -438,10 +436,7 @@ class _PluginManagerPageState extends State<PluginManagerPage>
         ),
         if (_manager.isRefreshing && catalog.isEmpty)
           const ListTile(
-            leading: SizedBox.square(
-              dimension: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
+            leading: TbCircularProgress(size: 20, strokeWidth: 2),
             title: Text('正在读取索引'),
           )
         else if (catalog.isEmpty)
@@ -504,10 +499,7 @@ class _PluginManagerPageState extends State<PluginManagerPage>
             onPressed: _manager.isRefreshing ? null : _refreshCatalog,
             tooltip: '刷新插件索引',
             icon: _manager.isRefreshing
-                ? const SizedBox.square(
-                    dimension: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                ? const TbCircularProgress(size: 20, strokeWidth: 2)
                 : const Icon(Icons.refresh),
           ),
           IconButton(
@@ -519,10 +511,7 @@ class _PluginManagerPageState extends State<PluginManagerPage>
             onPressed: _importing ? null : _import,
             tooltip: '从文件导入插件',
             icon: _importing
-                ? const SizedBox.square(
-                    dimension: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                ? const TbCircularProgress(size: 20, strokeWidth: 2)
                 : const Icon(Icons.file_open_outlined),
           ),
           const SizedBox(width: 8),
@@ -680,8 +669,8 @@ class _CatalogPluginTile extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   SizedBox.square(
-                    dimension: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    dimension: 16,
+                    child: TbCircularProgress(size: 16, strokeWidth: 2),
                   ),
                   SizedBox(width: 8),
                   Text('正在加载插件详情'),
@@ -714,10 +703,7 @@ class _CatalogPluginTile extends StatelessWidget {
         ],
       ),
       trailing: busy
-          ? const SizedBox.square(
-              dimension: 22,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
+          ? const TbCircularProgress(size: 22, strokeWidth: 2)
           : FilledButton.tonal(
               onPressed: isCurrentOrNewer ? null : onPressed,
               child: Text(actionLabel),

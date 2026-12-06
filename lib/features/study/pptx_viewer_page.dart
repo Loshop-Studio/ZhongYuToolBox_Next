@@ -14,6 +14,7 @@ import '../../core/util/urls.dart';
 import '../../core/web/app_webview_environment.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/plugin_actions.dart';
+import '../../shared/widgets/tb_progress.dart';
 import 'attachment_opener.dart';
 import 'pptx_preview_server.dart';
 
@@ -241,19 +242,7 @@ class _PptxDocumentViewState extends State<PptxDocumentView> {
   Widget _buildPreparing() {
     final progress = _progress > 0 && _progress < 1 ? _progress : null;
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(width: 200, child: LinearProgressIndicator(value: progress)),
-          const SizedBox(height: 12),
-          Text(
-            _progress > 0
-                ? '正在加载 PPT ${(_progress * 100).toStringAsFixed(0)}%'
-                : '正在加载 PPT…',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
-      ),
+      child: TbProgressView(label: '正在加载 PPT', value: progress),
     );
   }
 
@@ -376,10 +365,7 @@ class _PptxViewerPageState extends State<PptxViewerPage> {
             tooltip: '下载',
             onPressed: _saving ? null : _save,
             icon: _saving
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                ? const TbCircularProgress(size: 18, strokeWidth: 2)
                 : const Icon(Icons.download_outlined),
           ),
           PluginActionButton(

@@ -101,6 +101,14 @@ class QuoraApi {
         .toList();
   }
 
+  /// 会话列表。
+  ///
+  /// 筛选参数与官方 `Quora/GetSessions`（`SessionsReq`）一一对应：
+  /// - [justWatch]「我的」多选，`1` 我问的 / `2` 我回复过 / `3` 我未回复 /
+  ///   `4` 我未查看，`[0]` 表示不限；
+  /// - [justWatchByTeacher]「教师」多选，`5` 教师发起的 / `6` 教师回复过；
+  /// - [quoraState] 问答状态，`1` 进行中 / `2` 已关闭，`0` 不限；
+  /// - [orderBy] 排序，`0` 更新时间 / `1` 加入时间 / `2` 评论数。
   static Future<List<QuoraSession>> getSessions({
     String keyword = '',
     int catalogId = 0,
@@ -108,7 +116,9 @@ class QuoraApi {
     int orderBy = 0,
     int skip = 0,
     int take = 20,
-    List<int> justWatch = const <int>[],
+    List<int> justWatch = const <int>[0],
+    List<int> justWatchByTeacher = const <int>[0],
+    int quoraState = 0,
     String updateStart = '',
     String updateEnd = '',
     String joinStart = '',
@@ -127,6 +137,8 @@ class QuoraApi {
         'updateTime': {'start': updateStart, 'end': updateEnd},
         'joinTime': {'start': joinStart, 'end': joinEnd},
         'justWatch': justWatch,
+        'justWatchByTeacher': justWatchByTeacher,
+        'quoraState': quoraState,
       }),
     );
     _logResponse('GetSessions', data);

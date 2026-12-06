@@ -5,6 +5,7 @@ import '../../core/config/app_config.dart';
 import '../../core/storage/session_manager.dart';
 import '../../data/api/oss_api.dart';
 import '../../data/api/tb_api.dart';
+import '../../shared/widgets/tb_progress.dart';
 
 /// 问题反馈：正文 + 附件（先传中育 OSS，再把 URL 交给 TBT API）
 class FeedbackDialog extends StatefulWidget {
@@ -108,9 +109,9 @@ class _FeedbackDialogState extends State<FeedbackDialog> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -194,10 +195,7 @@ class _FeedbackDialogState extends State<FeedbackDialog> {
         FilledButton(
           onPressed: _submitting ? null : _submit,
           child: _submitting
-              ? const SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
+              ? const TbCircularProgress(size: 16, strokeWidth: 2)
               : const Text('提交'),
         ),
       ],

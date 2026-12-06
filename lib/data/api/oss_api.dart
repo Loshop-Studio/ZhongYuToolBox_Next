@@ -67,7 +67,10 @@ class OssApi {
 
   static String _md5Upper(String value) {
     final digest = pc.Digest('MD5').process(utf8.encode(value));
-    return digest.map((b) => b.toRadixString(16).padLeft(2, '0')).join().toUpperCase();
+    return digest
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join()
+        .toUpperCase();
   }
 
   static String _hmacSha1Base64(String value, String key) {
@@ -126,7 +129,10 @@ class OssApi {
     return StsCredential.fromJson(Map<String, dynamic>.from(result));
   }
 
-  /// 上传文件，返回完整 URL
+  /// 上传文件，返回完整 URL。
+  ///
+  /// [onProgress] 按 64 KB 分块回调，用来驱动上传进度条；上传大图时
+  /// 最后一块发完就回调到 100%，此时服务端可能还在落盘。
   static Future<String> uploadBytes({
     required Uint8List bytes,
     required String fileName,
@@ -134,17 +140,21 @@ class OssApi {
     required String fc,
     String mime = 'application/octet-stream',
     String nonceInput = '',
+    void Function(int sent, int total)? onProgress,
   }) async {
-    final nonce = nonceInput.trim().isNotEmpty ? nonceInput.trim() : generateNonce();
+    final nonce = nonceInput.trim().isNotEmpty
+        ? nonceInput.trim()
+        : generateNonce();
     final remoteFileName = fileName.trim().isNotEmpty ? fileName.trim() : nonce;
     final credential = await generateStsToken(userId, fc, nonce);
 
-    final remoteFile = '$fc/$_fr/$userId/${_dateFolder()}/$nonce/$remoteFileName';
+    final remoteFile =
+        '$fc/$_fr/$userId/${_dateFolder()}/$nonce/$remoteFileName';
     final bucket = credential.bucket.isNotEmpty
         ? credential.bucket
         : (credential.endpoint.contains('//')
-            ? credential.endpoint.split('//').last.split('.').first
-            : 'ezy-sxz');
+              ? credential.endpoint.split('//').last.split('.').first
+              : 'ezy-sxz');
     final endpoint = credential.endpoint.isNotEmpty
         ? credential.endpoint
         : 'https://$bucket.${credential.region}.aliyuncs.com';
@@ -164,7 +174,8 @@ class OssApi {
     final dio = Dio(BaseOptions(validateStatus: (_) => true));
     final response = await dio.put<dynamic>(
       url,
-      data: Stream.fromIterable([bytes]),
+      data: _chunkedBody(bytes),
+      onSendProgress: onProgress,
       options: Options(
         method: 'PUT',
         headers: {
@@ -189,6 +200,21 @@ class OssApi {
     return url;
   }
 
+  /// 把内存字节切成 64 KB 的视图再发给 Dio。
+  ///
+  /// 一次性塞整块字节时 `onSendProgress` 只会回调一次（0 → 100%），
+  /// 切块后进度条才能持续、平滑地走。用 `sublistView` 避免拷贝。
+  static Stream<List<int>> _chunkedBody(Uint8List bytes) async* {
+    const chunkSize = 64 * 1024;
+    for (var offset = 0; offset < bytes.length; offset += chunkSize) {
+      yield Uint8List.sublistView(
+        bytes,
+        offset,
+        min(offset + chunkSize, bytes.length),
+      );
+    }
+  }
+
   /// 上传本地文件（视频画板 ZIP 可能数百 MB，避免整文件常驻内存）。
   static Future<String> uploadFilePath({
     required String path,
@@ -206,8 +232,8 @@ class OssApi {
     final bucket = credential.bucket.isNotEmpty
         ? credential.bucket
         : (credential.endpoint.contains('//')
-            ? credential.endpoint.split('//').last.split('.').first
-            : 'ezy-sxz');
+              ? credential.endpoint.split('//').last.split('.').first
+              : 'ezy-sxz');
     final endpoint = credential.endpoint.isNotEmpty
         ? credential.endpoint
         : 'https://$bucket.${credential.region}.aliyuncs.com';
@@ -245,10 +271,12 @@ class OssApi {
     }
     return url;
   }
+
   /// 当前登录用户 ID
   static Future<String> fetchUserId() async {
-    final data = await ApiClient.instance
-        .request('/api/services/app/User/GetInfoAsync');
+    final data = await ApiClient.instance.request(
+      '/api/services/app/User/GetInfoAsync',
+    );
     final result = data is Map ? data['result'] : null;
     final id = result is Map ? (result['id'] ?? result['userId']) : null;
     if (id == null || id.toString().isEmpty) throw ApiException('无法获取用户ID');
