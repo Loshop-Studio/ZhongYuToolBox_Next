@@ -129,13 +129,24 @@ try {
     }
 } catch {
     $message = "$_"
+    $ex = $_.Exception
+    $inner = $ex.InnerException
+    $exType = if ($inner) { $inner.GetType().FullName } else { $ex.GetType().FullName }
     Write-Log "更新失败：$message"
+    Write-Log "异常类型：$exType"
 
-    # 权限/占用类错误：提权重试一次（装在 Program Files 时很常见）
-    $permissionIssue = $message -match 'UnauthorizedAccess|denied|拒绝访问|being used by another process|另一个进程'
+    # 权限/占用类错误：提权重试一次（装在 Program Files 时很常见）。
+    # 不能只靠错误文案——中文/英文系统的措辞都不一样，直接看异常类型更可靠。
+    $permissionIssue =
+        ($ex -is [System.UnauthorizedAccessException]) -or
+        ($inner -is [System.UnauthorizedAccessException]) -or
+        ($ex -is [System.IO.IOException]) -or
+        ($inner -is [System.IO.IOException]) -or
+        ($exType -match 'UnauthorizedAccess|IOException') -or
+        ($message -match 'UnauthorizedAccess|denied|拒绝|无法访问|占用|being used by another process')
 
     if ($permissionIssue -and -not $Elevated) {
-        Write-Log '解压遇到权限问题，尝试以管理员身份重新执行'
+        Write-Log '解压遇到权限问题，尝试以管理员身份重新执行（应该会弹 UAC）'
         $elevArgs = @(
             '-NoProfile', '-ExecutionPolicy', 'Bypass',
             '-File', "`"$PSCommandPath`"",
@@ -150,6 +161,7 @@ try {
         }
         try {
             Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList ($elevArgs -join ' ')
+            Write-Log '已发起提权进程'
         } catch {
             Write-Log "提权失败或被用户取消：$_"
             Write-Error "更新失败（需要管理员权限，但提权被拒绝）: $_"

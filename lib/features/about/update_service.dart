@@ -127,6 +127,24 @@ class UpdateService {
     }
   }
 
+  /// 读更新器日志最后几行（更新失败时展示给用户 / 方便排查）
+  static List<String> readUpdaterLogTail({int maxLines = 6}) {
+    try {
+      final file = File(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}tb-update'
+        '${Platform.pathSeparator}update.log',
+      );
+      if (!file.existsSync()) return const <String>[];
+      final lines = file.readAsLinesSync();
+      if (lines.isEmpty) return const <String>[];
+      return lines.length <= maxLines
+          ? lines
+          : lines.sublist(lines.length - maxLines);
+    } catch (_) {
+      return const <String>[];
+    }
+  }
+
   static File _pendingFile() => File(
     '${Directory.systemTemp.path}${Platform.pathSeparator}tb-update'
     '${Platform.pathSeparator}pending.json',

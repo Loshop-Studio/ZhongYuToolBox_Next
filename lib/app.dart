@@ -182,17 +182,44 @@ class _ZhongYuAppState extends State<ZhongYuApp> with WidgetsBindingObserver {
       for (var i = 0; i < 30 && mounted; i++) {
         final navContext = rootNavigatorKey.currentContext;
         if (navContext != null) {
+          final logTail = UpdateService.readUpdaterLogTail();
+          final pending = _optionalUpdate;
           // navContext 是本轮刚取的，下面没有跨 await 使用
           await showDialog<void>(
             // ignore: use_build_context_synchronously
             context: navContext,
             builder: (dialogContext) => AlertDialog(
               title: const Text('上次更新没有完成'),
-              content: const Text(
-                '更新包已经下载，但文件没有被替换。常见原因：安装目录需要管理员权限，'
-                '或者更新过程被安全软件拦截。\n\n'
-                '建议到官网下载安装包手动覆盖安装一次；装到这个版本之后，'
-                '再更新就会走修复过的更新器。',
+              content: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      '更新包已经下载，但文件没有被替换。常见原因：安装目录需要管理员权限，'
+                      '或者更新过程被安全软件拦截。',
+                    ),
+                    if (pending != null) ...[
+                      const SizedBox(height: 8),
+                      const Text('可以再试一次（这次会改用安装包静默安装）。'),
+                    ],
+                    if (logTail.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      const Text(
+                        '更新器日志',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 4),
+                      SelectableText(
+                        logTail.join('\n'),
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
               actions: [
                 TextButton(
@@ -202,9 +229,13 @@ class _ZhongYuAppState extends State<ZhongYuApp> with WidgetsBindingObserver {
                 FilledButton(
                   onPressed: () async {
                     Navigator.of(dialogContext).pop();
-                    await UpdatePrompt.openDownloadPage();
+                    if (pending != null) {
+                      await UpdatePrompt.apply(navContext, pending);
+                    } else {
+                      await UpdatePrompt.openDownloadPage();
+                    }
                   },
-                  child: const Text('前往官网下载'),
+                  child: Text(pending != null ? '重试更新' : '前往官网下载'),
                 ),
               ],
             ),
@@ -220,6 +251,8 @@ class _ZhongYuAppState extends State<ZhongYuApp> with WidgetsBindingObserver {
   void _scheduleOptionalUpdatePrompt() {
     final update = _optionalUpdate;
     if (update == null || _optionalUpdateShown || _forceUpdate != null) return;
+    // 上次更新失败时先弹那个，避免两个对话框叠在一起
+    if (_failedUpdateHint) return;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       // 路由可能还没挂上，最多等 3 秒拿 navigator 的 context
       for (var i = 0; i < 30 && mounted; i++) {
