@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN" data-page-lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Toolbox 开发版 – 中育Toolbox</title>
+  <meta name="description" content="中育Toolbox 开发版（Toolbox Dev）下载：跟随 dev 分支自动构建，功能最新但不稳定，可与正式版同时安装。">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#eef2f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101418" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="assets/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="assets/icon.png">
+  <link rel="preload" href="assets/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/style.css">
+  <style>
+    .dev-wrap { max-width: 880px; margin: 0 auto; padding: 96px 20px 64px; }
+    .dev-title { font-family: 'Instrument Sans', system-ui, sans-serif; font-size: clamp(28px, 4vw, 44px); font-weight: 650; letter-spacing: -0.02em; margin: 0 0 8px; }
+    .dev-sub { color: #667; margin: 0 0 28px; line-height: 1.7; }
+    .dev-note { border-radius: 14px; padding: 14px 16px; margin: 0 0 28px; line-height: 1.7; font-size: 14px; background: rgba(255, 189, 46, .14); border: 1px solid rgba(255, 189, 46, .38); }
+    .dev-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+    .dev-card { border-radius: 18px; padding: 22px; border: 1px solid rgba(120, 140, 180, .22); background: rgba(255, 255, 255, .72); }
+    .dev-card h2 { margin: 0 0 6px; font-size: 19px; font-weight: 620; }
+    .dev-meta { color: #778; font-size: 13px; line-height: 1.9; margin: 0 0 16px; }
+    .dev-btn { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; font-weight: 600; font-size: 15px; padding: 10px 18px; border-radius: 999px; background: #2f6df6; color: #fff; }
+    .dev-btn[aria-disabled="true"] { background: #c9d2e3; color: #667; pointer-events: none; }
+    .dev-foot { margin-top: 40px; color: #889; font-size: 13px; line-height: 1.9; }
+    .dev-foot a { color: #2f6df6; }
+    @media (prefers-color-scheme: dark) {
+      .dev-card { background: rgba(22, 27, 34, .7); border-color: rgba(140, 160, 200, .24); }
+      .dev-sub, .dev-meta, .dev-foot { color: #9aa4b5; }
+    }
+  </style>
+</head>
+<body>
+  <header class="bar" id="bar">
+    <a class="brand" href="index.html" aria-label="中育Toolbox"><img class="glyph" src="assets/icon.png" alt="" width="26" height="26"><span>中育Toolbox</span></a>
+    <div class="links">
+      <nav class="segs nav" aria-label="页面导航">
+        <a class="seg" href="index.html#features">功能</a>
+        <a class="seg" href="index.html#download">下载</a>
+        <a class="seg" href="index.html#changelog">更新日志</a>
+        <a class="seg" href="dev.html" aria-current="page">开发版</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="dev-wrap">
+    <h1 class="dev-title">开发版 Toolbox Dev</h1>
+    <p class="dev-sub">
+      每次向 <code>dev</code> 分支推送都会自动构建 Windows 与 Android 开发版，
+      版本号形如 <code>26.12.05.20.30</code>。开发版功能最新，但可能不稳定。
+    </p>
+
+    <div class="dev-note">
+      开发版使用独立的包名 / AppID，<strong>可以和正式版同时安装</strong>，不需要卸载正式版。
+      只有开发版会收到 dev 通道的更新，正式版不会自动跳到开发版。
+    </div>
+
+    <div class="dev-grid" id="dev-grid">
+      <div class="dev-card">
+        <h2>Windows</h2>
+        <p class="dev-meta" id="meta-win">读取中…</p>
+        <a class="dev-btn" id="btn-win" href="#" aria-disabled="true">暂无构建</a>
+      </div>
+      <div class="dev-card">
+        <h2>Android</h2>
+        <p class="dev-meta" id="meta-android">读取中…</p>
+        <a class="dev-btn" id="btn-android" href="#" aria-disabled="true">暂无构建</a>
+      </div>
+    </div>
+
+    <p class="dev-foot">
+      开发版仅供尝鲜与协助测试，遇到问题请到正式版的「关于与支持 → 问题反馈」提交，
+      或加 QQ 群 1067807011。正式版请回<a href="index.html#download">下载页</a>。
+    </p>
+  </main>
+
+  <script>
+    const API = 'https://tbapi.loshop.com.cn';
+
+    function fmtSize(bytes) {
+      if (!bytes) return '未知大小';
+      const mb = bytes / 1024 / 1024;
+      return mb >= 1 ? `${mb.toFixed(1)} MB` : `${(bytes / 1024).toFixed(0)} KB`;
+    }
+
+    function fmtTime(ms) {
+      if (!ms) return '';
+      const d = new Date(ms);
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function render(platform, build) {
+      const meta = document.getElementById(`meta-${platform}`);
+      const btn = document.getElementById(`btn-${platform}`);
+      if (!build) {
+        meta.textContent = '这个平台暂时还没有开发版构建';
+        return;
+      }
+      meta.innerHTML =
+        `版本 ${build.version}<br>构建 ${fmtTime(build.createdAt)}<br>${fmtSize(build.size)}`;
+      // 后端已经返回绝对地址；兼容旧版返回相对路径的情况
+      btn.href = build.url.startsWith('http') ? build.url : `${API}${build.url}`;
+      btn.textContent = '下载开发版';
+      btn.removeAttribute('aria-disabled');
+    }
+
+    fetch(`${API}/v2/Public/Dev`)
+      .then((res) => res.json())
+      .then((json) => {
+        const builds = (json && json.data && json.data.builds) || [];
+        for (const platform of ['win', 'android']) {
+          render(platform, builds.find((b) => b.platform === platform));
+        }
+      })
+      .catch(() => {
+        for (const platform of ['win', 'android']) {
+          document.getElementById(`meta-${platform}`).textContent = '暂时无法获取构建信息';
+        }
+      });
+  </script>
+</body>
+</html>

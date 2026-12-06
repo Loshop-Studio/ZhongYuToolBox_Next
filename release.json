@@ -1,0 +1,31 @@
+{
+  "tag": "v1.5.3",
+  "publishedAt": "2026-12-06T00:00:00Z",
+  "assets": [
+    {
+      "name": "zhongyu-toolbox-android-v1.5.3.apk",
+      "size": 187190687,
+      "digest": "sha256:d336c3fece5dce27b19b6c2f13d57fa24b9ca46ab584a92891f612bf3fda9889"
+    },
+    {
+      "name": "zhongyu-toolbox-ios-v1.5.3-unsigned.ipa",
+      "size": 68917910,
+      "digest": "sha256:e27e0f5fe59981a0510c19f3ae79f73bc4e643ef580f61f795e5f912a4715257"
+    },
+    {
+      "name": "zhongyu-toolbox-macos-v1.5.3.zip",
+      "size": 96499334,
+      "digest": "sha256:ebfec8c0f1aff5c5be1887a8f1bddb0677f630d213c6a6b13448055ff19aa1c7"
+    },
+    {
+      "name": "zhongyu-toolbox-windows-v1.5.3-setup.exe",
+      "size": 68848745,
+      "digest": "sha256:220643f1281e7f91efcd33ed63d5774c681f4b230ef8d2533e8aa74874b63284"
+    },
+    {
+      "name": "zhongyu-toolbox-windows-v1.5.3.zip",
+      "size": 89521973,
+      "digest": "sha256:e27c0e7b82e8453975fbadd0246e37d874a2fdd4f5b050e72e257fc11b9e5699"
+    }
+  ]
+}
