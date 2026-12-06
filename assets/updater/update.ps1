@@ -27,11 +27,19 @@ $ErrorActionPreference = 'Stop'
 # 排查用日志：更新器由 App 拉起，出了问题用户侧看不到任何输出，
 # 统一写到 %TEMP%\tb-update\update.log 里。
 $script:LogFile = Join-Path $env:TEMP 'tb-update\update.log'
+$script:LogStarted = $false
 function Write-Log {
     param([string]$Message)
     try {
         $dir = Split-Path -Parent $script:LogFile
         if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+        # 每次更新单独一份日志，上一轮的留成 update.log.prev，避免多次记录混在一起
+        if (-not $script:LogStarted) {
+            $script:LogStarted = $true
+            if (Test-Path -LiteralPath $script:LogFile) {
+                Move-Item -LiteralPath $script:LogFile -Destination "$script:LogFile.prev" -Force -ErrorAction SilentlyContinue
+            }
+        }
         Add-Content -LiteralPath $script:LogFile -Encoding UTF8 -Value (
             '[{0}] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
         )
