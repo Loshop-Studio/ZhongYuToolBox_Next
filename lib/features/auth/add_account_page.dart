@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 import '../../core/config/app_config.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/storage/session_manager.dart';
+import '../../data/models/sms_verification.dart';
 import '../../shared/widgets/common.dart';
+import 'sms_verification_dialog.dart';
 
 /// 竖向居中 + 内容超高时可滚动
 Widget _centeredBody({required Widget child}) {
@@ -168,15 +170,27 @@ class _AddAccountCredentialPageState extends State<AddAccountCredentialPage> {
 
   Future<void> _login() async {
     if (_loading) return;
+    final password = _passwordController.text;
     setState(() => _loading = true);
     try {
       await SessionManager.instance.login(
         schoolCode: widget.schoolCode,
         schoolName: widget.schoolName,
         userName: _userController.text,
-        password: _passwordController.text,
+        password: password,
       );
       if (!mounted) return;
+      showToast(context, '登录成功');
+      context.go('/home');
+    } on SmsVerificationRequired catch (challenge) {
+      // 新设备首次登录：发验证码，输入后带 smsVerificationCode 重新登录。
+      if (!mounted) return;
+      final verified = await showSmsVerificationDialog(
+        context,
+        challenge: challenge,
+        password: password,
+      );
+      if (!mounted || verified == null) return;
       showToast(context, '登录成功');
       context.go('/home');
     } catch (e) {

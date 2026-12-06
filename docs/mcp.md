@@ -99,6 +99,8 @@ Android 会回收后台普通进程，所以开启 MCP 时 App 会自动启动�
 
 精确参数 Schema 可在管理页展开工具查看，或调用 `tools/list`。
 
+`tb_account_login` / `tb_account_switch` 遇到新设备短信验证时不会直接失败：工具会把验证码发到账号绑定手机，返回 `needSmsVerification`、`userId`、`mobile` 和提示，让用户提供验证码后带 `smsCode` 再调用一次即可。
+
 ## 读取 App 内 WebView 的文本与原始 HTML
 
 App 里由 `flutter_inappwebview` 打开的页面都会注册到 WebView 注册表，包括：

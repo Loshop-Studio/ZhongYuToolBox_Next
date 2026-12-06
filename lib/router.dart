@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'core/storage/session_manager.dart';
 import 'core/plugins/runtime/plugin_runtime_page.dart';
 import 'features/about/about_page.dart';
+import 'features/about/feedback_page.dart';
 import 'features/assessment/assessment_page.dart';
 import 'features/assessment/exam_detail_page.dart';
 import 'features/assessment/mistake_pages.dart';
@@ -494,6 +495,11 @@ final GoRouter appRouter = GoRouter(
       path: '/about',
       parentNavigatorKey: rootNavigatorKey,
       builder: (_, __) => const AboutPage(),
+    ),
+    GoRoute(
+      path: '/feedback',
+      parentNavigatorKey: rootNavigatorKey,
+      builder: (_, __) => const FeedbackPage(),
     ),
     GoRoute(
       path: '/dev',

@@ -5,6 +5,7 @@ import '../../core/storage/session_manager.dart';
 import '../../data/models/account.dart';
 import '../../shared/widgets/common.dart';
 import '../auth/account_tile.dart';
+import '../auth/sms_verification_dialog.dart';
 
 /// 账号管理二级页：添加 / 切换 / 删除账号、退出登录都收在这里。
 ///
@@ -48,9 +49,21 @@ class _AccountManagementPageState extends State<AccountManagementPage> {
       if (!mounted) return;
       if (ok) {
         context.go('/home');
-      } else {
-        showToast(context, _session.lastError ?? '登录失败，请检查账号密码');
+        return;
       }
+      // 新设备首次登录：服务端要求短信验证，弹窗输入验证码后重登。
+      final challenge = _session.pendingSmsChallenge;
+      if (challenge != null) {
+        final verified = await showSmsVerificationDialog(
+          context,
+          challenge: challenge,
+          password: account.password,
+        );
+        if (!mounted) return;
+        if (verified != null) context.go('/home');
+        return;
+      }
+      showToast(context, _session.lastError ?? '登录失败，请检查账号密码');
     } finally {
       if (mounted) setState(() => _switchingId = null);
     }

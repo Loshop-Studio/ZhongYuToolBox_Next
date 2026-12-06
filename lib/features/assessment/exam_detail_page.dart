@@ -15,6 +15,8 @@ import '../../data/models/exam.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/html_capture.dart';
 import '../../shared/widgets/plugin_actions.dart';
+import '../../data/models/exam_paper_answers.dart';
+import 'exam_paper_answer_page.dart';
 import 'exam_question_view.dart';
 import 'exam_review_store.dart';
 import 'exam_sync_service.dart';
@@ -32,6 +34,7 @@ class ExamDetailPage extends StatefulWidget {
     this.onSubmitted,
     this.extraHelpIds = const <int>{},
     this.extraAnsweredIds = const <int>{},
+    this.extraRevisedIds = const <int>{},
   });
 
   final int taskId;
@@ -56,6 +59,9 @@ class ExamDetailPage extends StatefulWidget {
   /// 外层追加的「求过讲解 / 已作答」题目 id（本地刚操作过、还没重拉列表时用）。
   final Set<int> extraHelpIds;
   final Set<int> extraAnsweredIds;
+
+  /// 外层追加的「已订正」题目 id（订正提交后立即打勾）。
+  final Set<int> extraRevisedIds;
 
   @override
   State<ExamDetailPage> createState() => _ExamDetailPageState();
@@ -93,6 +99,11 @@ class _ExamDetailPageState extends State<ExamDetailPage>
   bool _syncing = false;
   bool _exporting = false;
   bool _submitting = false;
+  bool _autoBusy = false;
+  String? _autoError;
+
+  /// 是否处于订正模式（提交走 RevisingAnswerAsync / CompleteAsync?isRevising=true）
+  bool _revising = false;
 
   String? _captureHtml;
   Completer<Uint8List?>? _captureCompleter;
@@ -129,7 +140,21 @@ class _ExamDetailPageState extends State<ExamDetailPage>
       _error = null;
     });
     try {
-      final task = await ExamApi.getTask(widget.taskId);
+      var task = await ExamApi.getTask(widget.taskId);
+      // 待订正 / 订正待批 / 订正批改中：换成订正任务（题目带 needRevise）
+      final state = (task['state'] as num?)?.toInt() ?? 0;
+      final revising =
+          state == TaskState.toCorrect ||
+          state == TaskState.waitRevise ||
+          state == TaskState.revising;
+      if (revising) {
+        try {
+          task = await ExamApi.getRevisingTask(widget.taskId);
+        } catch (_) {
+          // 订正接口失败就用原任务，至少能看题目
+        }
+      }
+      _revising = revising;
       final examId = (task['examId'] as num?)?.toInt() ?? 0;
       if (examId <= 0) throw ApiException('测评缺少有效 examId');
 
@@ -295,6 +320,238 @@ class _ExamDetailPageState extends State<ExamDetailPage>
       final bytes = await ExamMistakeApi.exportObjectiveAnswers(_examId);
       final name = (_task['examName'] ?? '测评').toString();
       final path = await FileSaver.save('$name-客观题答案.xlsx', bytes);
+      if (!mounted) return;
+      showToast(context, path == null ? '已取消保存' : '已保存：$path');
+    } catch (e) {
+      if (!mounted) return;
+      showToast(context, errorText(e));
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  /// 客观题（单选 / 多选 / 判断）自动作答或自动订正。
+  ///
+  /// 已批改：标准答案取 `GetQuestionViewAsync` 的 `examComments`；
+  /// 未批改：从 `ExportWordAsync?showAnswer=true` 导出的 docx 里解析 `【答案】`。
+  Future<void> _autoAnswerObjective() async {
+    if (_examId <= 0 || _questions.isEmpty) return;
+    // 订正模式只处理需要订正的题；作答模式全试一遍（非客观题会被跳过）
+    final targets = <ExamQuestion>[
+      for (final question in _questions)
+        if (!_revising || question.needRevise || question.revisingResult == 0)
+          question,
+    ];
+    if (targets.isEmpty) {
+      showToast(context, _revising ? '没有需要订正的题目' : '没有可作答的题目');
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(_revising ? '自动订正客观题' : '自动作答客观题'),
+        content: Text(
+          _revising
+              ? '将按标准答案自动订正 ${targets.length} 道客观题，确定继续吗？'
+              : '将按标准答案自动作答 ${targets.length} 道客观题，确定继续吗？',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('开始'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      _autoBusy = true;
+      _autoError = null;
+    });
+    var done = 0;
+    try {
+      // 未批改：先试学生答卷接口的标准答案，再退到导出试卷里的【答案】
+      var paperAnswers =
+          const <int, List<({String uuid, List<String> answers})>>{};
+      var docAnswers = const <int, String>{};
+      if (!_revising) {
+        try {
+          final paper = await ExamApi.getStudentPaperDetail(
+            examId: _examId,
+            studentId: int.tryParse(_studentId) ?? 0,
+          );
+          paperAnswers = ExamApi.paperAnswers(paper);
+        } catch (_) {
+          // 学生账号一般拿不到，继续走 docx
+        }
+        try {
+          final testPaperId = (_task['testPagerId'] as num?)?.toInt() ?? 0;
+          if (testPaperId > 0) {
+            final bytes = await ExamApi.exportWord(
+              testPaperId: testPaperId,
+              showAnswer: true,
+            );
+            docAnswers = ExamPaperAnswers.parseDocx(bytes);
+          }
+        } catch (_) {
+          // 导出失败就只用题目视图里的答案
+        }
+      }
+      for (var start = 0; start < targets.length; start += 3) {
+        if (!mounted) return;
+        final chunk = targets.skip(start).take(3).toList();
+        final results = await Future.wait(
+          chunk.map(
+            (question) => _autoAnswerOne(
+              question,
+              docAnswers[question.number],
+              paperAnswers[question.id],
+            ),
+          ),
+        );
+        done += results.where((ok) => ok).length;
+        if (!mounted) return;
+        setState(() {});
+      }
+      if (!mounted) return;
+      showToast(
+        context,
+        done > 0
+            ? '已自动${_revising ? '订正' : '作答'} $done 题'
+            : (_autoError != null
+                  ? '自动处理失败：$_autoError'
+                  : '没有可自动处理的客观题（没取到标准答案）'),
+      );
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      showToast(context, errorText(e));
+    } finally {
+      if (mounted) setState(() => _autoBusy = false);
+    }
+  }
+
+  /// 单题自动作答/订正；返回是否真的提交了。
+  ///
+  /// 答案优先级：批改里的 `examComments` → 学生答卷接口的 `standardAnswers`
+  /// → 导出 docx 里的 `【答案】`。
+  Future<bool> _autoAnswerOne(
+    ExamQuestion question,
+    String? docAnswer,
+    List<({String uuid, List<String> answers})>? paperAnswer,
+  ) async {
+    try {
+      final views = await ExamMistakeApi.officialView(_examId, question.id);
+      if (views.isEmpty) {
+        _autoError ??= '题目视图为空';
+        return false;
+      }
+      var answers = ExamApi.objectiveAnswers(views.first);
+      if (answers.isEmpty && paperAnswer != null && paperAnswer.isNotEmpty) {
+        answers = paperAnswer;
+      }
+      if (answers.isEmpty && docAnswer != null && docAnswer.isNotEmpty) {
+        answers = ExamApi.answersFromDoc(views.first, docAnswer);
+      }
+      if (answers.isEmpty) return false;
+      await ExamApi.answerQuestion(
+        taskId: widget.taskId,
+        questionId: question.id,
+        answers: answers,
+        revising: _revising,
+      );
+      return true;
+    } catch (e) {
+      _autoError ??= errorText(e);
+      return false;
+    }
+  }
+
+
+  /// 点成绩行 → 该学生的整份答卷（二级页面）。
+  void _openStudentPaper(Map<String, dynamic> student) {
+    final studentId = (student['studentId'] as num?)?.toInt() ?? 0;
+    if (studentId <= 0 || _examId <= 0) return;
+    final name = (student['studentName'] ?? '').toString();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ExamStudentPaperPage(
+          examId: _examId,
+          studentId: studentId,
+          title: name.isEmpty ? '学生答卷' : '$name 的答卷',
+        ),
+      ),
+    );
+  }
+
+  /// 收藏 / 取消收藏（SetExamTaskCollectAsync）。
+  Future<void> _toggleCollect() async {
+    final current = _task['isCollect'] == true;
+    final next = !current;
+    setState(() => _task = {..._task, 'isCollect': next});
+    try {
+      await ExamApi.setCollect(examTaskId: widget.taskId, isCollect: next);
+      if (!mounted) return;
+      showToast(context, next ? '已收藏' : '已取消收藏');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _task = {..._task, 'isCollect': current});
+      showToast(context, errorText(e));
+    }
+  }
+
+  /// 下载试卷（docx）：由用户勾选是否带答案。
+  Future<void> _downloadPaper() async {
+    final testPaperId = (_task['testPagerId'] as num?)?.toInt() ?? 0;
+    if (testPaperId <= 0) {
+      showToast(context, '这份测评没有试卷编号');
+      return;
+    }
+    var withAnswer = false;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) => AlertDialog(
+          title: const Text('下载试卷'),
+          content: Row(
+            children: [
+              const Expanded(child: Text('包含答案与解析')),
+              Switch(
+                value: withAnswer,
+                onChanged: (value) => setLocal(() => withAnswer = value),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('下载'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _exporting = true);
+    try {
+      final bytes = await ExamApi.exportWord(
+        testPaperId: testPaperId,
+        showAnswer: withAnswer,
+      );
+      final name = (_task['examName'] ?? '测评').toString();
+      final path = await FileSaver.save(
+        '$name-试卷${withAnswer ? '-含答案' : ''}.docx',
+        bytes,
+      );
       if (!mounted) return;
       showToast(context, path == null ? '已取消保存' : '已保存：$path');
     } catch (e) {
@@ -510,6 +767,31 @@ class _ExamDetailPageState extends State<ExamDetailPage>
                     enabled: !_exporting,
                     child: _buildMenuItem(Icons.download_outlined, '导出客观题答案'),
                   ),
+                  PopupMenuItem<String>(
+                    value: 'collect',
+                    child: _buildMenuItem(
+                      _task['isCollect'] == true
+                          ? Icons.star
+                          : Icons.star_border,
+                      _task['isCollect'] == true ? '取消收藏' : '收藏',
+                    ),
+                  ),
+                  PopupMenuItem<String>(
+                    value: 'auto',
+                    enabled: !_autoBusy,
+                    child: _buildMenuItem(
+                      Icons.auto_fix_high,
+                      _revising ? '自动订正客观题' : '自动作答客观题',
+                    ),
+                  ),
+                  PopupMenuItem<String>(
+                    value: 'paper',
+                    enabled: !_exporting,
+                    child: _buildMenuItem(
+                      Icons.file_download_outlined,
+                      '下载试卷（docx）',
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -546,6 +828,12 @@ class _ExamDetailPageState extends State<ExamDetailPage>
         unawaited(_recognize());
       case 'export':
         unawaited(_exportAnswers());
+      case 'auto':
+        unawaited(_autoAnswerObjective());
+      case 'collect':
+        unawaited(_toggleCollect());
+      case 'paper':
+        unawaited(_downloadPaper());
     }
   }
 
@@ -663,6 +951,40 @@ class _ExamDetailPageState extends State<ExamDetailPage>
                       unawaited(_exportAnswers());
                     },
             ),
+            ListTile(
+              leading: Icon(
+                _task['isCollect'] == true ? Icons.star : Icons.star_border,
+              ),
+              title: Text(_task['isCollect'] == true ? '取消收藏' : '收藏'),
+              onTap: () {
+                Navigator.of(context).pop();
+                unawaited(_toggleCollect());
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.auto_fix_high),
+              title: Text(_revising ? '自动订正客观题' : '自动作答客观题'),
+              subtitle: const Text('按标准答案批量提交判断题 / 选择题'),
+              enabled: !_autoBusy,
+              onTap: _autoBusy
+                  ? null
+                  : () {
+                      Navigator.of(context).pop();
+                      unawaited(_autoAnswerObjective());
+                    },
+            ),
+            ListTile(
+              leading: const Icon(Icons.file_download_outlined),
+              title: const Text('下载试卷（docx）'),
+              subtitle: const Text('可选择是否包含答案'),
+              enabled: !_exporting,
+              onTap: _exporting
+                  ? null
+                  : () {
+                      Navigator.of(context).pop();
+                      unawaited(_downloadPaper());
+                    },
+            ),
           ],
         ),
       ),
@@ -693,9 +1015,15 @@ class _ExamDetailPageState extends State<ExamDetailPage>
           if (question.completed) question.id,
         ...widget.extraAnsweredIds,
       },
-      answers: _showStandardAnswers
-          ? _standardAnswers
-          : const <int, String>{},
+      reviseIds: {
+        for (final question in _questions)
+          if (question.needRevise) question.id,
+      },
+      revisedIds: {
+        for (final question in _questions)
+          if (question.revisingResult > 0) question.id,
+      },
+      answers: _showStandardAnswers ? _standardAnswers : const <int, String>{},
       onSelect: (id) {
         if (staged) {
           final index = _questions.indexWhere((q) => q.id == id);
@@ -711,7 +1039,8 @@ class _ExamDetailPageState extends State<ExamDetailPage>
     // 未交卷时，列表最下面挂「提交」
     final state = _taskState;
     final notSubmitted = state == null || state <= TaskState.toDo;
-    if (!notSubmitted) return list;
+    // 未交卷、或处于订正流程时，底部挂提交按钮
+    if (!notSubmitted && !_revising) return list;
     return Column(
       children: [
         Expanded(child: list),
@@ -729,7 +1058,7 @@ class _ExamDetailPageState extends State<ExamDetailPage>
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.check),
-                label: Text(_submitting ? '提交中…' : '提交'),
+                label: Text(_submitting ? '提交中…' : (_revising ? '提交订正' : '提交')),
               ),
             ),
           ),
@@ -743,8 +1072,8 @@ class _ExamDetailPageState extends State<ExamDetailPage>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('提交测评'),
-        content: const Text('提交后本次作答应视为完成，确定提交吗？'),
+        title: Text(_revising ? '提交订正' : '提交测评'),
+        content: Text(_revising ? '提交后本次订正视为完成，确定提交吗？' : '提交后本次作答应视为完成，确定提交吗？'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -760,7 +1089,7 @@ class _ExamDetailPageState extends State<ExamDetailPage>
     if (confirmed != true || !mounted) return;
     setState(() => _submitting = true);
     try {
-      await ExamApi.completeTask(taskId: widget.taskId);
+      await ExamApi.completeTask(taskId: widget.taskId, isRevising: _revising);
       if (!mounted) return;
       ScaffoldMessenger.maybeOf(
         context,
@@ -795,7 +1124,8 @@ class _ExamDetailPageState extends State<ExamDetailPage>
       return;
     }
     setState(() => _showStandardAnswers = true);
-    if (_loadingStandardAnswers || _standardAnswers.length >= _questions.length) return;
+    if (_loadingStandardAnswers || _standardAnswers.length >= _questions.length)
+      return;
     await _loadStandardAnswers();
   }
 
@@ -991,6 +1321,8 @@ class _ExamDetailPageState extends State<ExamDetailPage>
               rows: [
                 for (final student in students)
                   DataRow(
+                    // 点成绩行 → 该学生的整份答卷（二级页面，答案直接铺开）
+                    onSelectChanged: (_) => _openStudentPaper(student),
                     cells: [
                       DataCell(
                         Text((student['studentNumber'] ?? '').toString()),
@@ -1012,6 +1344,7 @@ class _ExamDetailPageState extends State<ExamDetailPage>
             ),
           ),
         ),
+        const SizedBox(height: 16),
       ],
     );
   }

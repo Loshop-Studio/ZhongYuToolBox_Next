@@ -170,8 +170,7 @@ class _SettingsPageState extends State<SettingsPage> {
             return Md3eTile(
               icon: Icons.palette_outlined,
               title: '显示与个性化',
-              subtitle:
-                  '主题 ${theme.brightnessLabel} · 主题色 ${theme.colorLabel}',
+              subtitle: '主题 ${theme.brightnessLabel} · 主题色 ${theme.colorLabel}',
               showChevron: true,
               onTap: () => context.push('/settings/display'),
             );
@@ -294,10 +293,12 @@ class _SettingsPageState extends State<SettingsPage> {
                     showChevron: true,
                     onTap: () => context.push('/about'),
                   ),
-                  const Md3eTile(
+                  Md3eTile(
                     icon: Icons.group_outlined,
                     title: '问题反馈',
-                    subtitle: 'QQ 群 ${AppConfig.supportQqGroup}',
+                    subtitle: '提交问题与截图 · QQ 群 ${AppConfig.supportQqGroup}',
+                    showChevron: true,
+                    onTap: () => context.push('/feedback'),
                   ),
                   FutureBuilder<String>(
                     future: LocalStore.instance.dataDirectoryPath(),

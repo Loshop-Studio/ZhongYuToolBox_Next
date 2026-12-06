@@ -3,6 +3,7 @@ import '../../mcp/mcp_tool.dart';
 import '../../mcp/mcp_tool_utils.dart';
 import '../../../data/api/user_profile_api.dart';
 import '../../../data/models/account.dart';
+import '../../../data/models/sms_verification.dart';
 import '../../../data/models/user_profile.dart';
 import '../../storage/session_manager.dart';
 
@@ -86,39 +87,57 @@ void registerAccountTools(McpToolRegistry registry) {
       title: '登录并保存账号',
       description:
           '用学校代码 + 用户名 + 密码登录，成功后写入本地账号列表并切换为当前账号。'
-          '密码只在本次请求中使用，工具不会回显密码。',
+          '若服务端判定为新设备（needSmsVerification），会把短信验证码发到账号绑定手机，'
+          '并返回 needSmsVerification / userId / mobile；让用户提供验证码后带 smsCode '
+          '再调用一次即可完成登录。密码只在本次请求中使用，工具不会回显密码。',
       category: '账号',
       properties: {
         'schoolCode': strProp('学校代码，例如 sxz'),
         'schoolName': strProp('学校名称，可省略（自动从发现接口取）'),
         'userName': strProp('用户名'),
         'password': strProp('密码'),
+        'smsCode': strProp('手机收到的短信验证码（新设备首次登录时使用）'),
       },
       required: ['schoolCode', 'userName', 'password'],
       run: (call) async {
-        final account = await SessionManager.instance.login(
-          schoolCode: call.requireString('schoolCode', example: 'sxz'),
-          schoolName: call.stringOr('schoolName', ''),
-          userName: call.requireString('userName'),
-          password: call.requireString('password'),
-        );
-        return {
-          'ok': true,
-          'accountId': account.id,
-          'displayName': account.displayName,
-          'schoolName': account.schoolLabel,
-          'userId': account.userId,
-        };
+        final manager = SessionManager.instance;
+        try {
+          final account = await manager.login(
+            schoolCode: call.requireString('schoolCode', example: 'sxz'),
+            schoolName: call.stringOr('schoolName', ''),
+            userName: call.requireString('userName'),
+            password: call.requireString('password'),
+            smsVerificationCode: call.optString('smsCode') ?? '',
+          );
+          return {
+            'ok': true,
+            'accountId': account.id,
+            'displayName': account.displayName,
+            'schoolName': account.schoolLabel,
+            'userId': account.userId,
+          };
+        } on SmsVerificationRequired catch (challenge) {
+          final wait = await manager.requestDeviceSmsCode(challenge);
+          return _smsChallengeJson(
+            challenge,
+            waitSeconds: wait,
+            tool: 'tb_account_login',
+          );
+        }
       },
     ),
     mcpTool(
       name: 'tb_account_switch',
       title: '切换账号',
-      description: '按账号 id 或用户名切换到本地已保存的账号（自动用保存的凭据重新登录）。',
+      description:
+          '按账号 id 或用户名切换到本地已保存的账号（自动用保存的凭据重新登录）。'
+          '若服务端要求新设备短信验证，会先发送验证码并返回 needSmsVerification，'
+          '让用户提供验证码后带 smsCode 再调用一次。',
       category: '账号',
       properties: {
         'accountId': strProp('账号 id，可用 tb_accounts_list 查询'),
         'userName': strProp('用户名（accountId 省略时使用）'),
+        'smsCode': strProp('手机收到的短信验证码（新设备首次登录时使用）'),
       },
       run: (call) async {
         final manager = SessionManager.instance;
@@ -134,8 +153,20 @@ void registerAccountTools(McpToolRegistry registry) {
         if (account == null) {
           throw McpToolException('找不到账号，请先调用 tb_accounts_list');
         }
-        final ok = await manager.switchAccount(account);
+        final ok = await manager.switchAccount(
+          account,
+          smsVerificationCode: call.optString('smsCode') ?? '',
+        );
         if (!ok) {
+          final challenge = manager.pendingSmsChallenge;
+          if (challenge != null) {
+            final wait = await manager.requestDeviceSmsCode(challenge);
+            return _smsChallengeJson(
+              challenge,
+              waitSeconds: wait,
+              tool: 'tb_account_switch',
+            );
+          }
           throw McpToolException(manager.lastError ?? '切换账号失败');
         }
         return {
@@ -241,6 +272,28 @@ void registerAccountTools(McpToolRegistry registry) {
       },
     ),
   ]);
+}
+
+/// 新设备短信验证的结构化返回：告诉调用方验证码发到哪、怎么继续。
+Map<String, Object?> _smsChallengeJson(
+  SmsVerificationRequired challenge, {
+  required int waitSeconds,
+  required String tool,
+}) {
+  final sent = waitSeconds == 0;
+  return {
+    'ok': false,
+    'needSmsVerification': true,
+    'userId': challenge.userId,
+    'mobile': challenge.mobile,
+    'codeSent': sent,
+    'resendAfterSeconds': waitSeconds,
+    'hint': sent
+        ? '短信验证码已发送至 ${challenge.mobileLabel}。请让用户提供验证码，'
+              '然后带 smsCode 重新调用 $tool 完成登录。'
+        : '验证码 $waitSeconds 秒内刚发送过，请让用户先查收短信；'
+              '稍后带 smsCode 调用 $tool，或等待冷却结束后重新调用以重发。',
+  };
 }
 
 Future<Map<String, Object?>> _profileGet() async {

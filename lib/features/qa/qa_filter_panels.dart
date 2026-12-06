@@ -2,14 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../../core/responsive/breakpoints.dart';
 import '../../data/models/quora.dart';
-import '../../shared/widgets/md3_expressive_icon_button.dart';
 import '../../shared/widgets/md3e_surfaces.dart';
 import 'qa_filter_state.dart';
 
 /// 打开随身答筛选面板：科目 / 我的 / 教师 / 加入时间 / 更新时间 / 问答状态 / 排序
 /// 全部合并在一个面板里，确认后返回新的筛选值，取消返回 null。
 ///
-/// 布局跟随窗口宽度：宽屏居中弹窗，窄屏底部抽屉（与「编辑分类」一致）。
+/// 布局跟随窗口宽度：宽屏居中弹窗，窄屏底部抽屉；分组内部的 chip 用
+/// 自适应宽度换行（同测评筛选），不再固定一行 4 个，手机上不会挤成一团。
 Future<QaFilterState?> showQaFilterPanel(
   BuildContext context, {
   required QaFilterState filter,
@@ -86,37 +86,40 @@ class _QaFilterPanelState extends State<QaFilterPanel> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildHeader(theme),
-        Flexible(
-          // 底部轻微淡出，避免滚动区在按钮上方被硬切一半（M3E 不用分隔线）。
-          child: ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: (rect) => const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Colors.white, Colors.white, Colors.transparent],
-              stops: [0, 0.94, 1],
-            ).createShader(rect),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.86,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildHeader(theme),
+          Flexible(
+            // 底部轻微淡出，避免滚动区在按钮上方被硬切一半（M3E 不用分隔线）。
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (rect) => const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Colors.white, Colors.white, Colors.transparent],
+                stops: [0, 0.95, 1],
+              ).createShader(rect),
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
                 children: [
-                  _buildGroup(
-                    '科目',
-                    [
-                      _QaFilterChip(
+                  _section(
+                    title: '科目',
+                    children: [
+                      _chip(
                         label: kQaAllSubjectsLabel,
                         selected: _draft.subjectId == 0,
                         onTap: () =>
                             setState(() => _draft = _draft.resetSubject()),
                       ),
                       for (final topic in widget.topics)
-                        _QaFilterChip(
+                        _chip(
                           label: topic.name,
                           selected: _draft.subjectId == topic.id,
                           onTap: () => setState(
@@ -129,41 +132,41 @@ class _QaFilterPanelState extends State<QaFilterPanel> {
                     ],
                   ),
                   if (widget.collectMode)
-                    _buildTimeGroup(
+                    _timeSection(
                       '收藏时间',
                       _draft.favorite,
                       (value) => _draft.copyWith(favorite: value),
                     )
                   else ...[
-                    _buildMultiGroup(
+                    _multiSection(
                       '我的',
                       kQaMyOptions,
                       _draft.myKeys,
                       (keys) => _draft.copyWith(myKeys: keys),
                     ),
-                    _buildMultiGroup(
+                    _multiSection(
                       '教师',
                       kQaTeacherOptions,
                       _draft.teacherKeys,
                       (keys) => _draft.copyWith(teacherKeys: keys),
                     ),
-                    _buildTimeGroup(
+                    _timeSection(
                       '加入时间',
                       _draft.joined,
                       (value) => _draft.copyWith(joined: value),
                     ),
-                    _buildTimeGroup(
+                    _timeSection(
                       '更新时间',
                       _draft.updated,
                       (value) => _draft.copyWith(updated: value),
                     ),
-                    _buildSingleGroup(
+                    _singleSection(
                       '问答状态',
                       kQaStateOptions,
                       _draft.questionState,
                       (value) => _draft.copyWith(questionState: value),
                     ),
-                    _buildSingleGroup(
+                    _singleSection(
                       '排序',
                       kQaSortOptions,
                       _draft.sortKey,
@@ -174,43 +177,25 @@ class _QaFilterPanelState extends State<QaFilterPanel> {
               ),
             ),
           ),
-        ),
-        _buildFooter(),
-      ],
+          _buildFooter(),
+        ],
+      ),
     );
   }
 
   Widget _buildHeader(ThemeData theme) {
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(56, 20, 56, 12),
-          child: Text(
-            '筛选',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.titleLarge,
-          ),
-        ),
-        Positioned(
-          top: 12,
-          right: 12,
-          child: Md3ExpressiveIconButton(
-            icon: Icons.close,
-            tooltip: '关闭',
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildFooter() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+      padding: const EdgeInsets.fromLTRB(20, 16, 12, 8),
       child: Row(
         children: [
-          OutlinedButton(
+          Text(
+            '筛选',
+            style: theme.textTheme.titleLarge?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const Spacer(),
+          TextButton(
             onPressed: () => setState(() {
               _draft = widget.collectMode
                   ? _draft.resetSubject().resetFavorite()
@@ -218,94 +203,168 @@ class _QaFilterPanelState extends State<QaFilterPanel> {
             }),
             child: const Text('重置'),
           ),
-          const Spacer(),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(_draft),
-            child: const Text('确定'),
-          ),
         ],
       ),
     );
   }
 
-  Widget _buildGroup(String title, List<Widget> chips) {
-    return Md3eSectionCard(
-      title: title,
-      margin: const EdgeInsets.only(bottom: 18),
-      padding: const EdgeInsets.all(12),
-      child: _QaChipGrid(children: chips),
+  Widget _buildFooter() {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('取消'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: FilledButton(
+                onPressed: () => Navigator.of(context).pop(_draft),
+                child: const Text('确定'),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
-  Widget _buildMultiGroup(
+  /// 一组筛选项：标题（可带提示）+ 自适应宽度的 chip 流。
+  ///
+  /// chip 用 `Wrap` 而不是固定列数，长科目名与「按更新时间排序」这类长文案
+  /// 会自动换行，窄屏不会把字压到省略号。
+  Widget _section({
+    required String title,
+    String? hint,
+    required List<Widget> children,
+    Widget? footer,
+  }) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              title,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (hint != null) ...[
+              const SizedBox(width: 6),
+              Text(
+                hint,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 10),
+        Md3ePanel(
+          color: theme.colorScheme.surfaceContainerLow,
+          padding: const EdgeInsets.all(12),
+          child: Wrap(spacing: 8, runSpacing: 8, children: children),
+        ),
+        if (footer != null)
+          Padding(padding: const EdgeInsets.only(top: 8), child: footer),
+        const SizedBox(height: 22),
+      ],
+    );
+  }
+
+  Widget _multiSection(
     String title,
     List<QaFilterOption> options,
     Set<int> selected,
     QaFilterState Function(Set<int> keys) apply,
   ) {
-    return _buildGroup(title, [
-      for (final option in options)
-        _QaFilterChip(
-          label: option.label,
-          selected: selected.contains(option.value),
-          onTap: () => setState(() {
-            _draft = apply(
-              QaFilterState.toggleMulti(selected, option.value),
-            );
-          }),
-        ),
-    ]);
+    return _section(
+      title: title,
+      hint: '（可多选）',
+      children: [
+        for (final option in options)
+          _chip(
+            label: option.label,
+            selected: selected.contains(option.value),
+            onTap: () => setState(() {
+              _draft = apply(QaFilterState.toggleMulti(selected, option.value));
+            }),
+          ),
+      ],
+    );
   }
 
-  Widget _buildSingleGroup(
+  Widget _singleSection(
     String title,
     List<QaFilterOption> options,
     int selected,
     QaFilterState Function(int value) apply,
   ) {
-    return _buildGroup(title, [
-      for (final option in options)
-        _QaFilterChip(
-          label: option.label,
-          selected: selected == option.value,
-          onTap: () => setState(() => _draft = apply(option.value)),
-        ),
-    ]);
+    return _section(
+      title: title,
+      children: [
+        for (final option in options)
+          _chip(
+            label: option.label,
+            selected: selected == option.value,
+            onTap: () => setState(() => _draft = apply(option.value)),
+          ),
+      ],
+    );
   }
 
-  Widget _buildTimeGroup(
+  Widget _timeSection(
     String title,
     QaTimeFilter value,
     QaFilterState Function(QaTimeFilter value) apply,
   ) {
-    return _buildGroup(title, [
-      _QaFilterChip(
-        label: '不限',
-        selected: value.isUnlimited,
-        onTap: () => setState(() => _draft = apply(QaTimeFilter.unlimited)),
-      ),
-      _QaFilterChip(
-        label: '本周',
-        selected: value.kind == QaTimeKind.thisWeek,
-        onTap: () => setState(
-          () => _draft = apply(const QaTimeFilter(QaTimeKind.thisWeek)),
+    final theme = Theme.of(context);
+    return _section(
+      title: title,
+      children: [
+        _chip(
+          label: '不限',
+          selected: value.isUnlimited,
+          onTap: () => setState(() => _draft = apply(QaTimeFilter.unlimited)),
         ),
-      ),
-      _QaFilterChip(
-        label: '本月',
-        selected: value.kind == QaTimeKind.thisMonth,
-        onTap: () => setState(
-          () => _draft = apply(const QaTimeFilter(QaTimeKind.thisMonth)),
+        _chip(
+          label: '本周',
+          selected: value.kind == QaTimeKind.thisWeek,
+          onTap: () => setState(
+            () => _draft = apply(const QaTimeFilter(QaTimeKind.thisWeek)),
+          ),
         ),
-      ),
-      _QaFilterChip(
-        // 已选自定义范围时，这颗按钮直接显示「起~止」/「起以后」/「止以前」。
-        label: value.isCustom ? value.label : '自定义',
-        tooltip: value.isCustom ? value.label : '自定义时间',
-        selected: value.isCustom,
-        onTap: () => _pickCustomTime(value, apply),
-      ),
-    ]);
+        _chip(
+          label: '本月',
+          selected: value.kind == QaTimeKind.thisMonth,
+          onTap: () => setState(
+            () => _draft = apply(const QaTimeFilter(QaTimeKind.thisMonth)),
+          ),
+        ),
+        _chip(
+          label: '自定义',
+          selected: value.isCustom,
+          onTap: () => _pickCustomTime(value, apply),
+        ),
+      ],
+      // 选好自定义范围后，把「起~止」显示在 chip 下方（同测评筛选）。
+      footer: value.hasCustomRange
+          ? Text(
+              value.label,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            )
+          : null,
+    );
   }
 
   Future<void> _pickCustomTime(
@@ -316,84 +375,38 @@ class _QaFilterPanelState extends State<QaFilterPanel> {
     if (picked == null || !mounted) return;
     setState(() => _draft = apply(picked));
   }
-}
 
-/// 等宽网格：官方是 4 列，这里沿用 4 列，但 chip 用 M3E 的色调填充样式。
-class _QaChipGrid extends StatelessWidget {
-  const _QaChipGrid({required this.children});
-
-  final List<Widget> children;
-
-  static const int _columns = 4;
-  static const double _gap = 8;
-  static const double _height = 38;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final itemWidth = ((width - _gap * (_columns - 1)) / _columns)
-            .clamp(0.0, width)
-            .toDouble();
-        return Wrap(
-          spacing: _gap,
-          runSpacing: _gap,
-          children: [
-            for (final child in children)
-              SizedBox(width: itemWidth, height: _height, child: child),
-          ],
-        );
-      },
-    );
-  }
-}
-
-/// M3E 筛选 chip：选中用 `secondaryContainer` 色调填充 + 加粗，未选中用
-/// `surfaceContainerHighest`；都不加描边和投影。
-class _QaFilterChip extends StatelessWidget {
-  const _QaFilterChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.tooltip,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final String? tooltip;
-
-  @override
-  Widget build(BuildContext context) {
+  /// M3E 筛选 chip：选中用 `secondaryContainer` 色调填充 + 加粗，未选中用
+  /// `surfaceContainerHighest`；宽度随文字走，都不加描边和投影。
+  Widget _chip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final borderRadius = BorderRadius.circular(12);
-    return Tooltip(
-      message: tooltip ?? label,
-      waitDuration: const Duration(milliseconds: 600),
-      child: Material(
-        color: selected
-            ? scheme.secondaryContainer
-            : scheme.surfaceContainerHighest,
-        shape: RoundedRectangleBorder(borderRadius: borderRadius),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Center(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: selected
-                      ? scheme.onSecondaryContainer
-                      : scheme.onSurface,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                ),
+    final borderRadius = BorderRadius.circular(10);
+    return Material(
+      color: selected
+          ? scheme.secondaryContainer
+          : scheme.surfaceContainerHighest,
+      shape: RoundedRectangleBorder(borderRadius: borderRadius),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 200),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: selected
+                    ? scheme.onSecondaryContainer
+                    : scheme.onSurface,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               ),
             ),
           ),
@@ -468,7 +481,11 @@ class _QaCustomTimeDialogState extends State<_QaCustomTimeDialog> {
     );
   }
 
-  Widget _row(String label, DateTime? value, ValueChanged<DateTime?> onChanged) {
+  Widget _row(
+    String label,
+    DateTime? value,
+    ValueChanged<DateTime?> onChanged,
+  ) {
     final theme = Theme.of(context);
     final dateText = value == null
         ? '选择日期'
@@ -535,17 +552,17 @@ class _QaCustomTimeDialogState extends State<_QaCustomTimeDialog> {
 
   void _submit() {
     if (_start != null && _end != null && _start!.isAfter(_end!)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('开始时间不能大于结束时间')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('开始时间不能大于结束时间')));
       return;
     }
     if (_start == null && _end == null) {
       Navigator.of(context).pop(QaTimeFilter.unlimited);
       return;
     }
-    Navigator.of(context).pop(
-      QaTimeFilter(QaTimeKind.custom, start: _start, end: _end),
-    );
+    Navigator.of(
+      context,
+    ).pop(QaTimeFilter(QaTimeKind.custom, start: _start, end: _end));
   }
 }

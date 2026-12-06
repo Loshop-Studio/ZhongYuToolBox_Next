@@ -37,6 +37,8 @@ class ExamGroupedQuestionList extends StatelessWidget {
     this.wrongIds = const <int>{},
     this.helpIds = const <int>{},
     this.answeredIds = const <int>{},
+    this.reviseIds = const <int>{},
+    this.revisedIds = const <int>{},
     this.answers = const <int, String>{},
     this.padding = const EdgeInsets.fromLTRB(16, 12, 16, 28),
   });
@@ -50,6 +52,12 @@ class ExamGroupedQuestionList extends StatelessWidget {
 
   /// 求过讲解的题目 id，在气泡左下角打标记。
   final Set<int> helpIds;
+
+  /// 待订正的题目 id（`needRevise`），气泡左上角打标记。
+  final Set<int> reviseIds;
+
+  /// 已订正的题目 id（`revisingResult > 0`），左上角打勾。
+  final Set<int> revisedIds;
 
   /// 已作答的题目 id，气泡换底色。
   final Set<int> answeredIds;
@@ -80,6 +88,8 @@ class ExamGroupedQuestionList extends StatelessWidget {
                   wrong: wrongIds.contains(question.id),
                   help: helpIds.contains(question.id),
                   answered: answeredIds.contains(question.id),
+                  revise: reviseIds.contains(question.id),
+                  revised: revisedIds.contains(question.id),
                   answer: answers[question.id],
                   onTap: () => onSelect(question.id),
                 ),
@@ -118,6 +128,8 @@ class _QuestionBubble extends StatelessWidget {
     required this.onTap,
     this.help = false,
     this.answered = false,
+    this.revise = false,
+    this.revised = false,
     this.answer,
   });
 
@@ -127,6 +139,12 @@ class _QuestionBubble extends StatelessWidget {
 
   /// 求过讲解：左下角打一个标记。
   final bool help;
+
+  /// 待订正：左上角打一个标记。
+  final bool revise;
+
+  /// 已订正：左上角打勾。
+  final bool revised;
 
   /// 已作答：气泡换底色。
   final bool answered;
@@ -212,6 +230,44 @@ class _QuestionBubble extends StatelessWidget {
               decoration: BoxDecoration(
                 color: scheme.error,
                 shape: BoxShape.circle,
+              ),
+            ),
+          ),
+        if (revised)
+          Positioned(
+            left: 3,
+            top: 3,
+            child: Container(
+              width: 14,
+              height: 14,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: scheme.primary,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(Icons.check, size: 9, color: scheme.onPrimary),
+            ),
+          )
+        else if (revise)
+          Positioned(
+            left: 3,
+            top: 3,
+            child: Container(
+              width: 14,
+              height: 14,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: scheme.errorContainer,
+                shape: BoxShape.circle,
+              ),
+              child: Text(
+                '订',
+                style: TextStyle(
+                  fontSize: 9,
+                  height: 1,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onErrorContainer,
+                ),
               ),
             ),
           ),
@@ -563,6 +619,12 @@ class _ExamQuestionBodyState extends State<ExamQuestionBody> {
   void _applyLocalAnswer(Map<String, List<String>> submitted) {
     final detail = _detail;
     if (detail == null || submitted.isEmpty) return;
+    final state = widget.taskState;
+    // 订正模式写 revisingAnswers，别把订正答案当成原答案
+    final revising =
+        state != null &&
+        state >= TaskState.toCorrect &&
+        state <= TaskState.revising;
     final list = <Map<String, dynamic>>[
       for (final item in ((detail['answerList'] as List?) ?? const []))
         if (item is Map && !submitted.containsKey(item['uuid']?.toString()))
@@ -571,7 +633,8 @@ class _ExamQuestionBodyState extends State<ExamQuestionBody> {
         {
           'uuid': entry.key,
           'number': 1,
-          'examAnswers': entry.value,
+          if (revising) 'revisingAnswers': entry.value,
+          if (!revising) 'examAnswers': entry.value,
           'score': 0,
         },
     ];
@@ -580,6 +643,9 @@ class _ExamQuestionBodyState extends State<ExamQuestionBody> {
         ...detail,
         'examAnswered': true,
         'answerList': list,
+        // 订正提交后标记为已订正，列表里的「订」会变成勾
+        if (revising) 'revisingResult': 1,
+        if (revising) 'needRevise': false,
       };
     });
     widget.onAnswered?.call(widget.questionId);
@@ -942,6 +1008,11 @@ class ExamAnswerView extends StatelessWidget {
     // 状态机优先：任务还停在 handling(-1) / toDo(0) 就是没交卷，
     // 题目级 examAnswered 与作答数据都不作数。
     final notSubmitted = taskState != null && taskState! <= TaskState.toDo;
+    // 订正模式：待订正 / 订正待批 / 订正批改中，都允许提交订正答案
+    final revisingMode =
+        taskState == TaskState.toCorrect ||
+        taskState == TaskState.waitRevise ||
+        taskState == TaskState.revising;
     final answered =
         !notSubmitted &&
         (data['examAnswered'] == true ||
@@ -965,33 +1036,35 @@ class ExamAnswerView extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-              const Spacer(),
-              if (totalScore > 0)
-                Text(
-                  '${_scoreText(answerScore)} / ${_scoreText(totalScore)} 分',
-                  style: textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
+                const Spacer(),
+                if (totalScore > 0)
+                  Text(
+                    '${_scoreText(answerScore)} / ${_scoreText(totalScore)} 分',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
-                ),
-              if (!answered) ...[
-                if (totalScore > 0) const SizedBox(width: 8),
-                Text(
-                  '未作答',
-                  style: textTheme.labelSmall?.copyWith(color: scheme.error),
-                ),
+                if (!answered) ...[
+                  if (totalScore > 0) const SizedBox(width: 8),
+                  Text(
+                    '未作答',
+                    style: textTheme.labelSmall?.copyWith(color: scheme.error),
+                  ),
+                ],
+                if (taskId > 0 && questionId > 0)
+                  AskForHelpButton(
+                    taskId: taskId,
+                    questionId: questionId,
+                    initially: data['askForHelp'] == true,
+                    onChanged: onAskForHelpChanged,
+                  ),
               ],
-              if (taskId > 0 && questionId > 0)
-                AskForHelpButton(
-                  taskId: taskId,
-                  questionId: questionId,
-                  initially: data['askForHelp'] == true,
-                  onChanged: onAskForHelpChanged,
-                ),
-            ],
+            ),
           ),
-        ),
-        if (notSubmitted &&
-            !answered &&
+        if ((notSubmitted || revisingMode) &&
+            (revisingMode || !answered) &&
+            // 订正模式下，满分（答对）的题不再显示订正区
+            !(revisingMode && totalScore > 0 && answerScore >= totalScore) &&
             taskId > 0 &&
             flows.isNotEmpty &&
             flows.first is Map)
@@ -1005,7 +1078,15 @@ class ExamAnswerView extends StatelessWidget {
                     if (flow is Map) Map<String, dynamic>.from(flow),
                 ],
                 itemType: (data['itemType'] as num?)?.toInt() ?? 0,
-                initial: _initialAnswers(answers, qstAnswers),
+                revising:
+                    taskState == TaskState.toCorrect ||
+                    taskState == TaskState.waitRevise ||
+                    taskState == TaskState.revising,
+                initial: _initialAnswers(
+                  answers,
+                  qstAnswers,
+                  revising: revisingMode,
+                ),
                 onDone: (submitted) {
                   final handler = onAnswered;
                   if (handler != null) {
@@ -1020,45 +1101,42 @@ class ExamAnswerView extends StatelessWidget {
         if (answered)
           Expanded(
             child: flows.isEmpty
-                ? const EmptyView(
-                    icon: Icons.inbox_outlined,
-                    text: '暂无作答记录',
-                  )
+                ? const EmptyView(icon: Icons.inbox_outlined, text: '暂无作答记录')
                 : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                  itemCount: flows.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (context, index) {
-                    final flow = flows[index];
-                    if (flow is! Map) return const SizedBox.shrink();
-                    final map = Map<String, dynamic>.from(flow);
-                    // 未交卷一律不展示作答；answerList 带分值，优先于 qstAnswers。
-                    final entry = notSubmitted
-                        ? null
-                        : _answerFor(map, answers, qstAnswers);
-                    final total = (map['score'] as num?)?.toDouble() ?? 0;
-                    final got =
-                        (entry?['score'] as num?)?.toDouble() ??
-                        (map['getScore'] as num?)?.toDouble() ??
-                        0;
-                    return AnswerEntry(
-                      info: entry ?? const <String, dynamic>{},
-                      index: index,
-                      total: flows.length,
-                      flows: flows.cast<Map<String, dynamic>>(),
-                      trailing: Text(
-                        '${_scoreText(got)} / ${_scoreText(total)}',
-                        style: textTheme.labelSmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                    itemCount: flows.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      final flow = flows[index];
+                      if (flow is! Map) return const SizedBox.shrink();
+                      final map = Map<String, dynamic>.from(flow);
+                      // 未交卷一律不展示作答；answerList 带分值，优先于 qstAnswers。
+                      final entry = notSubmitted
+                          ? null
+                          : _answerFor(map, answers, qstAnswers);
+                      final total = (map['score'] as num?)?.toDouble() ?? 0;
+                      final got =
+                          (entry?['score'] as num?)?.toDouble() ??
+                          (map['getScore'] as num?)?.toDouble() ??
+                          0;
+                      return AnswerEntry(
+                        info: entry ?? const <String, dynamic>{},
+                        index: index,
+                        total: flows.length,
+                        flows: flows.cast<Map<String, dynamic>>(),
+                        trailing: Text(
+                          '${_scoreText(got)} / ${_scoreText(total)}',
+                          style: textTheme.labelSmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
-                      emptyText: '—',
-                      // 未作答的题不渲染「答案 / 订正答案」空块
-                      hideWhenEmpty: true,
-                    );
-                  },
-                ),
-        ),
+                        emptyText: '—',
+                        // 未作答的题不渲染「答案 / 订正答案」空块
+                        hideWhenEmpty: true,
+                      );
+                    },
+                  ),
+          ),
       ],
     );
   }
@@ -1112,13 +1190,16 @@ class ExamAnswerView extends StatelessWidget {
   /// 已有作答：uuid → 每空答案（answerList 优先，其次 qstAnswers）。
   static Map<String, List<String>> _initialAnswers(
     Map<String, Map<String, dynamic>> answers,
-    Map<String, Map<String, dynamic>> qstAnswers,
-  ) {
+    Map<String, Map<String, dynamic>> qstAnswers, {
+    bool revising = false,
+  }) {
     final result = <String, List<String>>{};
     void collect(Map<String, Map<String, dynamic>> source) {
       source.forEach((uuid, entry) {
         if (result.containsKey(uuid)) return;
-        final raw = entry['examAnswers'];
+        final raw = revising
+            ? (entry['revisingAnswers'] ?? entry['examAnswers'])
+            : entry['examAnswers'];
         if (raw is! List) return;
         final values = raw
             .map((e) => e.toString())
@@ -1257,6 +1338,7 @@ class _AnswerEditor extends StatefulWidget {
     required this.flows,
     required this.itemType,
     required this.onDone,
+    this.revising = false,
     this.initial = const <String, List<String>>{},
   });
 
@@ -1268,6 +1350,9 @@ class _AnswerEditor extends StatefulWidget {
 
   /// 题型（`itemType`），见 [ExamQuestionType]。
   final int itemType;
+
+  /// 订正模式：提交走 RevisingAnswerAsync。
+  final bool revising;
 
   /// 已有作答：uuid → 每空答案。
   final Map<String, List<String>> initial;
@@ -1455,6 +1540,7 @@ class _AnswerEditorState extends State<_AnswerEditor> {
       await ExamApi.answerQuestion(
         taskId: widget.taskId,
         questionId: widget.questionId,
+        revising: widget.revising,
         answers: [
           for (final entry in answers.entries)
             (uuid: entry.key, answers: entry.value),
@@ -1497,7 +1583,7 @@ class _AnswerEditorState extends State<_AnswerEditor> {
           Row(
             children: [
               Text(
-                '作答',
+                widget.revising ? '订正' : '作答',
                 style: textTheme.labelLarge?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -1531,7 +1617,7 @@ class _AnswerEditorState extends State<_AnswerEditor> {
             alignment: Alignment.centerRight,
             child: FilledButton(
               onPressed: !_ready || _saving ? null : _submit,
-              child: const Text('完成本题'),
+              child: Text(widget.revising ? '完成订正' : '完成本题'),
             ),
           ),
         ],
@@ -1617,9 +1703,7 @@ class _AnswerEditorState extends State<_AnswerEditor> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.add_photo_alternate_outlined, size: 18),
-          label: Text(
-            uploading ? '上传中…' : (compact ? '上传作答图' : '选择作答图片'),
-          ),
+          label: Text(uploading ? '上传中…' : (compact ? '上传作答图' : '选择作答图片')),
         ),
       );
     }
@@ -1652,6 +1736,7 @@ class _AnswerEditorState extends State<_AnswerEditor> {
     );
   }
 }
+
 /// 任何一步失败都退回原图 URL。
 Future<String> _asWebpUrl(
   String url, {

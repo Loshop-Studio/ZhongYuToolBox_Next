@@ -41,6 +41,7 @@ class _AssessmentPageState extends State<AssessmentPage>
     (label: '已完成作业', type: 4),
     (label: '待处理作业', type: 1),
     (label: '全部作业', type: 2),
+    (label: '收藏', type: 3),
   ];
 
   final ScrollController _controller = ScrollController();
@@ -55,6 +56,7 @@ class _AssessmentPageState extends State<AssessmentPage>
   /// 本地刚操作过的「求过讲解 / 已作答」题目，先叠加到列表标记上。
   final Set<int> _helpOverrides = <int>{};
   final Set<int> _answeredOverrides = <int>{};
+  final Set<int> _revisedOverrides = <int>{};
 
   /// 列表筛选条件；科目选项从已加载的任务里收集（topicId → topicName）。
   ExamFilter _filter = const ExamFilter();
@@ -112,6 +114,7 @@ class _AssessmentPageState extends State<AssessmentPage>
       _selectedQuestionTitle = '';
       _helpOverrides.clear();
       _answeredOverrides.clear();
+      _revisedOverrides.clear();
     });
     _reload();
   }
@@ -188,6 +191,7 @@ class _AssessmentPageState extends State<AssessmentPage>
       _selectedQuestionTitle = '';
       _helpOverrides.clear();
       _answeredOverrides.clear();
+      _revisedOverrides.clear();
     });
     _reload();
   }
@@ -208,7 +212,11 @@ class _AssessmentPageState extends State<AssessmentPage>
         hintStyle: Theme.of(
           context,
         ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-        prefixIcon: Icon(Icons.search, size: 18, color: scheme.onSurfaceVariant),
+        prefixIcon: Icon(
+          Icons.search,
+          size: 18,
+          color: scheme.onSurfaceVariant,
+        ),
         prefixIconConstraints: const BoxConstraints(minWidth: 36),
         contentPadding: const EdgeInsets.symmetric(vertical: 10),
         border: OutlineInputBorder(
@@ -272,11 +280,25 @@ class _AssessmentPageState extends State<AssessmentPage>
     }
   }
 
+  /// 收藏 / 取消收藏；收藏夹列表里取消后要重拉掉这一条。
+  Future<void> _toggleCollect(ExamTask task) async {
+    final next = !task.isCollect;
+    setState(() => task.raw['isCollect'] = next);
+    try {
+      await ExamApi.setCollect(examTaskId: task.id, isCollect: next);
+      if (!mounted) return;
+      if (_listType == 3) _reload();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => task.raw['isCollect'] = !next);
+      showToast(context, errorText(e));
+    }
+  }
+
   Future<void> _openFilter() async {
-    final fallbackTopics = _topics.entries
-        .map((e) => (id: e.key, name: e.value))
-        .toList()
-      ..sort((a, b) => a.id.compareTo(b.id));
+    final fallbackTopics =
+        _topics.entries.map((e) => (id: e.key, name: e.value)).toList()
+          ..sort((a, b) => a.id.compareTo(b.id));
     final result = await showExamFilterSheet(
       context,
       current: _filter,
@@ -301,6 +323,7 @@ class _AssessmentPageState extends State<AssessmentPage>
       _selectedQuestionTitle = '';
       _helpOverrides.clear();
       _answeredOverrides.clear();
+      _revisedOverrides.clear();
     });
     _reload();
   }
@@ -575,6 +598,7 @@ class _AssessmentPageState extends State<AssessmentPage>
                     onSubmitted: _reload,
                     extraHelpIds: _helpOverrides,
                     extraAnsweredIds: _answeredOverrides,
+                    extraRevisedIds: _revisedOverrides,
                   ),
             ),
       detailPane: selected == null || _selectedQuestionId == 0
@@ -586,8 +610,14 @@ class _AssessmentPageState extends State<AssessmentPage>
               title: _selectedQuestionTitle,
               taskState: selected.taskState,
               onClose: _closeQuestion,
-              onAnswered: (id) =>
-                  setState(() => _answeredOverrides.add(id)),
+              onAnswered: (id) => setState(() {
+                _answeredOverrides.add(id);
+                final state = selected.taskState;
+                if (state >= TaskState.toCorrect &&
+                    state <= TaskState.revising) {
+                  _revisedOverrides.add(id);
+                }
+              }),
               onHelpChanged: (id, value) => setState(() {
                 if (value) {
                   _helpOverrides.add(id);
@@ -606,6 +636,7 @@ class _AssessmentPageState extends State<AssessmentPage>
       _selectedQuestionTitle = '';
       _helpOverrides.clear();
       _answeredOverrides.clear();
+      _revisedOverrides.clear();
     });
   }
 
@@ -647,6 +678,7 @@ class _AssessmentPageState extends State<AssessmentPage>
             child: _AssessmentTaskTile(
               task: task,
               selected: desktop && _selectedTask?.id == task.id,
+              onToggleCollect: () => _toggleCollect(task),
               onTap: () {
                 if (desktop) {
                   if (_selectedTask?.id == task.id) return;
@@ -674,11 +706,13 @@ class _AssessmentTaskTile extends StatelessWidget {
   const _AssessmentTaskTile({
     required this.task,
     required this.onTap,
+    required this.onToggleCollect,
     this.selected = false,
   });
 
   final ExamTask task;
   final VoidCallback onTap;
+  final VoidCallback onToggleCollect;
   final bool selected;
 
   @override
@@ -761,6 +795,20 @@ class _AssessmentTaskTile extends StatelessWidget {
                 ),
               ],
               const SizedBox(width: 4),
+              // 收藏星标：点一下切换（SetExamTaskCollectAsync）
+              InkResponse(
+                radius: 16,
+                onTap: onToggleCollect,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    task.isCollect ? Icons.star : Icons.star_border,
+                    size: 18,
+                    color: task.isCollect ? scheme.tertiary : secondary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 2),
               Icon(Icons.chevron_right, size: 18, color: secondary),
             ],
           ),

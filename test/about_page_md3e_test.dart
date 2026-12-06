@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zhongyu_toolbox/core/config/app_config.dart';
 import 'package:zhongyu_toolbox/core/theme/app_theme.dart';
 import 'package:zhongyu_toolbox/features/about/about_page.dart';
 import 'package:zhongyu_toolbox/shared/widgets/md3e_shapes.dart';
@@ -25,7 +26,8 @@ void main() {
 
     expect(find.byType(Md3eExpressiveBackdrop), findsOneWidget);
     expect(find.byType(Md3eLogoBadge), findsOneWidget);
-    expect(find.text('中育Toolbox'), findsOneWidget);
+    // 标题用当前品牌名（开发版构建是 Toolbox Dev），页面上还会有一枚同名的标签。
+    expect(find.text(AppConfig.brandName), findsWidgets);
   });
 
   testWidgets('关于页仍保留原来的功能分组', (tester) async {

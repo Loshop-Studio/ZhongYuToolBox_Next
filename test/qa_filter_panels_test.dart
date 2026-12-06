@@ -231,12 +231,12 @@ void main() {
       expect(applied()?.myKeys, <int>{0});
     });
 
-    testWidgets('关闭按钮取消不返回结果', (tester) async {
+    testWidgets('取消不返回结果', (tester) async {
       _useDesktop(tester);
       final applied = await _openPanel(tester);
       await tester.tap(find.text('数学'));
       await tester.pump();
-      await tester.tap(find.byTooltip('关闭'));
+      await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
       expect(applied(), isNull);
     });
@@ -261,7 +261,11 @@ void main() {
     await _openPanel(tester);
 
     expect(tester.takeException(), isNull);
-    expect(find.text('问答状态'), findsOneWidget);
     expect(find.text('确定'), findsOneWidget);
+    // 窄屏下七个分组要能滚动到底（排序在最后）。
+    await tester.drag(find.byType(ListView), const Offset(0, -900));
+    await tester.pumpAndSettle();
+    expect(find.text('排序'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

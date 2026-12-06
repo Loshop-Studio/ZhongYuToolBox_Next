@@ -67,7 +67,12 @@ abstract final class TaskState {
 
 /// 测评任务（字段名各校/各版本略有差异，统一从 raw 里兜底取）
 class ExamTask {
-  ExamTask({required this.id, required this.name, required this.state, required this.raw});
+  ExamTask({
+    required this.id,
+    required this.name,
+    required this.state,
+    required this.raw,
+  });
 
   final int id;
   final String name;
@@ -85,31 +90,42 @@ class ExamTask {
   bool get isQuashed => state == ExamState.quash;
 
   /// 学生任务进度 `taskState`，取值见 [TaskState]；接口没给时返回 -1。
-  int get taskState => (raw['taskState'] as num?)?.toInt() ?? TaskState.handling;
+  int get taskState =>
+      (raw['taskState'] as num?)?.toInt() ?? TaskState.handling;
 
   /// 测评（试卷）id，取题目详情接口要用它。
   int get examId => (raw['examId'] as num?)?.toInt() ?? 0;
+
+  /// 是否已收藏（列表里的 `isCollect`）。
+  bool get isCollect => raw['isCollect'] == true;
 
   /// 列表展示用的有效状态。对应 APK 里的
   /// `taskState = examState == Done ? 6 : taskState`：测评已结束时一律按已完成算。
   int get effectiveTaskState => finished ? TaskState.done : taskState;
 
   String get createTime =>
-      (raw['creationTime'] ?? raw['createTime'] ?? raw['publishTime'] ?? '').toString();
+      (raw['creationTime'] ?? raw['createTime'] ?? raw['publishTime'] ?? '')
+          .toString();
 
   String get subject =>
-      (raw['subjectName'] ?? raw['subject'] ?? raw['courseName'] ?? '').toString();
+      (raw['subjectName'] ?? raw['subject'] ?? raw['courseName'] ?? '')
+          .toString();
 
   factory ExamTask.fromJson(Map<String, dynamic> json) {
-    final rawId = json['examTaskId'] ??
+    final rawId =
+        json['examTaskId'] ??
         json['testPagerId'] ??
         json['examId'] ??
         json['id'] ??
         0;
     return ExamTask(
       id: rawId is num ? rawId.toInt() : int.tryParse(rawId.toString()) ?? 0,
-      name: (json['examName'] ?? json['name'] ?? json['title'] ?? '未命名测评').toString(),
-      state: (json['examState'] as num?)?.toInt() ?? (json['state'] as num?)?.toInt() ?? 0,
+      name: (json['examName'] ?? json['name'] ?? json['title'] ?? '未命名测评')
+          .toString(),
+      state:
+          (json['examState'] as num?)?.toInt() ??
+          (json['state'] as num?)?.toInt() ??
+          0,
       raw: json,
     );
   }
@@ -133,6 +149,12 @@ class ExamQuestion {
 
   /// 这道题有没有求讲解（题目列表左上角打标记）。
   bool get askForHelp => raw['askForHelp'] == true;
+
+  /// 订正模式下是否需要订正（`GetRevisingTaskAsync` 的 `needRevise`）。
+  bool get needRevise => raw['needRevise'] == true;
+
+  /// 订正结果：0 未订正，>0 表示已订正过。
+  int get revisingResult => (raw['revisingResult'] as num?)?.toInt() ?? 0;
 
   /// 题型，见 [ExamQuestionType]（接口字段 `itemType`）
   int get itemType => (raw['itemType'] as num?)?.toInt() ?? 0;

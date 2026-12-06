@@ -78,7 +78,7 @@ Windows 产物自带 VC++ 运行库：`windows/CMakeLists.txt` 在 `install` 阶
 接口、字段与加密协议完全沿用旧项目，未做任何服务端改动：
 
 - 学校发现：`GET https://hagateway.zykj.org/api/discovery/{schoolCode}`
-- 登录：`POST {server}/api/TokenAuth/Login`、`GET /api/services/app/User/GetInfoAsync`、`POST /api/TokenAuth/RefreshToken`
+- 登录：`POST {server}/api/TokenAuth/Login`、`GET /api/services/app/User/GetInfoAsync`、`POST /api/TokenAuth/RefreshToken`；新设备登录返回 `needSmsVerification: true` 时先 `POST /api/TokenAuth/SendNewDeviceSmsVerificationCode` 发送验证码，再带 `smsVerificationCode` 重新登录
 - 云笔记：`/CloudNotes/api/Notes/*`、`/CloudNotes/api/Resources/*`
   - 参数与响应体都是 **AES-ECB/PKCS7 + Base64**，key 由当天日期动态生成（`lib/core/config/app_config.dart` 的 `generateZyAesKey`，与旧实现一致）
   - GET 参数密文直接拼在 `?` 之后，不带参数名
@@ -88,7 +88,7 @@ Windows 产物自带 VC++ 运行库：`windows/CMakeLists.txt` 在 `install` 阶
 
 ## 本期已实现
 
-- 多账号登录/切换/删除，凭据保存在应用数据目录的 JSON 文件（`accounts.json` / `session.json` / `settings.json`），设置页可查看数据目录路径
+- 多账号登录/切换/删除，凭据保存在应用数据目录的 JSON 文件（`accounts.json` / `session.json` / `settings.json`），设置页可查看数据目录路径；新设备登录走短信验证码（自动发送、60 秒冷却、验证后带 `smsVerificationCode` 重登），登录页与添加账号页都会弹验证码框
 - 登录上报与封禁拦截（`tbapi.loshop.com.cn`），命中封禁全屏阻断
 - 资源：文件夹导航、面包屑、全部笔记视图、搜索、回收站、重命名、移动、移入回收站、新建文件夹 / 新建笔记、笔记导出 PDF、笔记下载 zip
 - 图库：网格分页、FAB →「上传图片」→ 相册/拍照（OSS STS 直传 + `AddPictureAsync`）、大图详情（打开原图 / 下载 / 移入回收站）
@@ -120,6 +120,7 @@ Windows 产物自带 VC++ 运行库：`windows/CMakeLists.txt` 在 `install` 阶
 - Windows 托盘：关闭窗口默认隐藏到系统托盘而不退出程序，MCP / 下载 / 登录态继续运行；单击或双击托盘图标恢复窗口，右键菜单提供「显示主窗口 / 退出中育Toolbox」，首次隐藏会弹出提示；资源管理器重启后自动恢复托盘图标。点「退出」时先通过 `zhongyu_toolbox/app` 通道通知 Dart 侧收尾（`AppExitCoordinator`，等正在进行的笔记保存/上传），再由原生侧 `TerminateProcess` 硬退出——不走窗口销毁那套优雅析构，因为部分显卡驱动在销毁 ANGLE/D3D11 设备时会死循环，导致进程残留在任务管理器里。
 - 其它：中育应用下载（`CheckUpdateAsync` + APK 完整性/包名校验 + SHA-256）、关于与检查更新、OSS 上传调试、云笔记 API 解密（粘贴 URL / 响应 JSON / 密文，按日期生成密钥并支持前后 7 天自动探测）
 - 设置 / 关于（M3E）：两页都改成 Material 3 Expressive 版式——26dp 圆角色调面板、40dp tonal 图标块、组内不画分隔线（`lib/shared/widgets/md3e_surfaces.dart`）。关于页顶部是 M3E 的「曲奇 / 花」形状家族底纹（`md3e_shapes.dart`，极坐标扇贝形 + 缓慢旋转呼吸），中央叠 TB logo 徽标；徽标字形是从 `assets/icon/icon.png` 抠出的透明白色字形 `assets/icon/logo_mark.png`，按主题色着色。背景音乐换成 `assets/about_theme.ogg`（DYNAMITE 的 XM 经 libmodplug 转码，循环播放、音量 45%）
+- 问题反馈：独立页面 `/feedback`（不再用弹窗）——问题描述、联系方式、最多 9 张截图，截图先传中育 OSS 再把 URL 交给 `Application/Feedback/ProblemReport`；关于页与设置页都进这个页面
 
 ## 后续计划（需要额外决策）
 

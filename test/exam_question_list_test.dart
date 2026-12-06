@@ -112,6 +112,42 @@ void main() {
     expect(find.text('?'), findsOneWidget);
   });
 
+  testWidgets('待订正的题在左上角打「订」标记', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ExamGroupedQuestionList(
+            groups: ExamApi.groupsOf(_task()),
+            onSelect: (_) {},
+            reviseIds: const {101},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('订'), findsOneWidget);
+  });
+
+  testWidgets('已订正的题左上角打勾，不再显示「订」', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ExamGroupedQuestionList(
+            groups: ExamApi.groupsOf(_task()),
+            onSelect: (_) {},
+            reviseIds: const {101},
+            revisedIds: const {101},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byIcon(Icons.check), findsOneWidget);
+    expect(find.text('订'), findsNothing);
+  });
+
   testWidgets('没有题目时显示空态', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

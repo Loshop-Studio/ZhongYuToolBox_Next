@@ -12,7 +12,7 @@ class PictureRecordApi {
   PictureRecordApi._();
 
   /// 上报用的来源名，服务端按这个字段归类。
-  static const String appName = '中育Toolbox';
+  static const String appName = '随身达';
 
   /// 固定用随身答的包名：服务端按包名校验。
   static const String packageName = 'com.zykj.student.dialogue';

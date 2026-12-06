@@ -5,11 +5,13 @@ import 'package:flutter/foundation.dart';
 
 import '../../data/models/account.dart';
 import '../../data/models/session.dart';
+import '../../data/models/sms_verification.dart';
 import '../config/app_config.dart';
 import '../plugins/plugin_manager.dart';
 import '../plugins/plugin_models.dart';
 import '../network/api_client.dart';
 import '../network/api_exception.dart';
+import '../../data/api/auth_api.dart';
 import '../../data/api/tb_api.dart';
 import 'local_store.dart';
 
@@ -41,6 +43,17 @@ class SessionManager extends ChangeNotifier {
 
   Timer? _refreshTimer;
   Future<bool>? _recovering;
+
+  /// 最近一次因「新设备短信验证」被拦下的登录，供登录页弹验证码框。
+  SmsVerificationRequired? _pendingSmsChallenge;
+
+  /// 验证码发送时间（key = `server|userId`），用于本地 60 秒冷却。
+  final Map<String, DateTime> _smsCodeSentAt = <String, DateTime>{};
+
+  /// 服务端限制发送频率，本地再做一层冷却，避免连点重复发短信。
+  static const Duration smsCodeCooldown = Duration(seconds: 60);
+
+  SmsVerificationRequired? get pendingSmsChallenge => _pendingSmsChallenge;
 
   bool get ready => _ready;
   bool get busy => _busy;
@@ -159,43 +172,57 @@ class SessionManager extends ChangeNotifier {
     return result;
   }
 
-  /// 登录（并写入账号列表）
+  /// 登录（并写入账号列表）。
+  ///
+  /// 服务端判定为新设备时第一次登录不会返回令牌，而是 `needSmsVerification`
+  /// 为真；此时抛 [SmsVerificationRequired]，由调用方先调
+  /// [requestDeviceSmsCode] 发送验证码，再带 `smsVerificationCode` 重新登录。
   Future<Account> login({
     required String schoolCode,
     required String schoolName,
     required String userName,
     required String password,
     String webServer = '',
+    String smsVerificationCode = '',
     bool silent = false,
   }) async {
     final account = userName.trim();
     if (account.isEmpty) throw ApiException('请输入用户名');
     if (password.isEmpty) throw ApiException('请输入密码');
 
+    _pendingSmsChallenge = null;
     _setBusy(true, silent ? '正在登录…' : '正在登录…');
     try {
       final discover = await discoverSchool(schoolCode);
       final server = discover.server;
 
-      final loginData = await ApiClient.instance.request(
-        '/api/TokenAuth/Login',
-        method: 'POST',
-        baseUrl: server,
-        skipAuth: true,
-        skipRecover: true,
-        data: jsonEncode({
-          'userName': account,
-          'password': password,
-          'clientType': 1,
-        }),
+      final attempt = await AuthApi.login(
+        server: server,
+        userName: account,
+        password: password,
+        smsCode: smsVerificationCode,
       );
-      final result = loginData is Map ? loginData['result'] : null;
-      if (result is! Map) {
-        final error = loginData is Map ? loginData['error'] : null;
-        final message = error is Map && error['message'] != null
-            ? error['message'].toString()
-            : '登录失败，请检查用户名和密码';
-        throw ApiException(message);
+
+      if (!attempt.hasToken) {
+        final challenge = SmsVerificationRequired(
+          userId: attempt.userId,
+          mobile: attempt.mobile,
+          server: server,
+          userName: account,
+          schoolCode: schoolCode,
+          schoolName: schoolName,
+          webServer: discover.webServer.isNotEmpty
+              ? discover.webServer
+              : webServer,
+        );
+        if (attempt.needSmsVerification && smsVerificationCode.isEmpty) {
+          _pendingSmsChallenge = challenge;
+          throw challenge;
+        }
+        if (attempt.needSmsVerification) {
+          throw ApiException('短信验证码不正确或已过期，请重新获取');
+        }
+        throw ApiException('登录失败：服务端没有返回登录令牌，请稍后重试');
       }
 
       session
@@ -207,7 +234,7 @@ class SessionManager extends ChangeNotifier {
         ..schoolCode = schoolCode
         ..schoolName = schoolName
         ..userName = account;
-      _applyToken(Map<String, dynamic>.from(result));
+      _applyToken(attempt);
 
       final info = await _fetchUserInfo(server);
       session
@@ -262,6 +289,29 @@ class SessionManager extends ChangeNotifier {
     } finally {
       _setBusy(false);
     }
+  }
+
+  /// 发送「新设备登录」短信验证码。
+  ///
+  /// 返回距离下次可重发的秒数：`0` 表示本次已发出，正数表示处于本地冷却中
+  /// （这次没有真正请求服务端）。服务端本身也有频率限制，所以不绕过冷却。
+  Future<int> requestDeviceSmsCode(SmsVerificationRequired challenge) async {
+    final key = '${challenge.server}|${challenge.userId}';
+    final sentAt = _smsCodeSentAt[key];
+    if (sentAt != null) {
+      final left = smsCodeCooldown - DateTime.now().difference(sentAt);
+      if (!left.isNegative) return left.inSeconds + 1;
+    }
+    if (challenge.userId <= 0) {
+      throw ApiException('服务端没有返回用户 id，无法发送短信验证码');
+    }
+    await AuthApi.sendNewDeviceSmsCode(
+      server: challenge.server,
+      userId: challenge.userId,
+    );
+    _smsCodeSentAt[key] = DateTime.now();
+    _pendingSmsChallenge = challenge;
+    return 0;
   }
 
   /// 每日上报一次登录（并做封禁检查）。
@@ -381,21 +431,23 @@ class SessionManager extends ChangeNotifier {
         : <String, dynamic>{};
   }
 
-  void _applyToken(Map<String, dynamic> result) {
-    final expire = (result['expireInSeconds'] as num?)?.toInt() ?? 0;
-    final refreshExpire =
-        (result['refreshExpireInSeconds'] as num?)?.toInt() ?? 0;
+  void _applyToken(LoginResponse attempt) {
     session
-      ..token = (result['accessToken'] ?? '').toString()
-      ..refreshToken = (result['refreshToken'] ?? '').toString()
-      ..tokenExpire = DateTime.now().add(Duration(seconds: expire))
-      ..refreshExpire = DateTime.now().add(Duration(seconds: refreshExpire));
+      ..token = attempt.accessToken
+      ..refreshToken = attempt.refreshToken
+      ..tokenExpire = DateTime.now().add(
+        Duration(seconds: attempt.expireInSeconds),
+      )
+      ..refreshExpire = DateTime.now().add(
+        Duration(seconds: attempt.refreshExpireInSeconds),
+      );
   }
 
   /// 用本地凭据自动登录（打开应用 / 切换用户 / token 失效）
-  Future<bool> autoLogin() async {
+  Future<bool> autoLogin({String smsVerificationCode = ''}) async {
     final account = currentAccount;
     if (account == null) return false;
+    _pendingSmsChallenge = null;
     try {
       await login(
         schoolCode: account.schoolCode,
@@ -403,15 +455,25 @@ class SessionManager extends ChangeNotifier {
         userName: account.userName,
         password: account.password,
         webServer: account.webServer,
+        smsVerificationCode: smsVerificationCode,
         silent: true,
       );
       return true;
+    } on SmsVerificationRequired catch (challenge) {
+      // 后台自动登录不主动发短信：交给用户点击账号后在验证码弹窗里发送。
+      _pendingSmsChallenge = challenge;
+      _lastError = _smsChallengeText(challenge);
+      notifyListeners();
+      return false;
     } catch (e) {
       _lastError = errorText(e);
       notifyListeners();
       return false;
     }
   }
+
+  String _smsChallengeText(SmsVerificationRequired challenge) =>
+      '${challenge.message}（验证码会发送到 ${challenge.mobileLabel}）';
 
   /// 用插件登录提供方创建账号，并直接写入主账号列表/会话。
   Future<Account> loginWithProvider(
@@ -420,12 +482,17 @@ class SessionManager extends ChangeNotifier {
   }) async {
     _setBusy(true, '正在登录插件账号…');
     try {
-      final auth = await PluginManager.instance.requestAuth(registration, input);
+      final auth = await PluginManager.instance.requestAuth(
+        registration,
+        input,
+      );
       final token = (auth['token'] ?? '').toString();
       if (token.isEmpty) throw ApiException('插件没有返回 token');
       final now = DateTime.now();
       final displayName =
-          (auth['displayName'] ?? auth['userName'] ?? registration.provider.name)
+          (auth['displayName'] ??
+                  auth['userName'] ??
+                  registration.provider.name)
               .toString();
       session
         ..clear()
@@ -531,15 +598,24 @@ class SessionManager extends ChangeNotifier {
     return refreshPluginAccount(account);
   }
 
-  Future<bool> switchAccount(Account account) async {
-    final ok = await autoLoginFor(account);
+  Future<bool> switchAccount(
+    Account account, {
+    String smsVerificationCode = '',
+  }) async {
+    final ok = await autoLoginFor(
+      account,
+      smsVerificationCode: smsVerificationCode,
+    );
     return ok;
   }
 
-  Future<bool> autoLoginFor(Account account) async {
+  Future<bool> autoLoginFor(
+    Account account, {
+    String smsVerificationCode = '',
+  }) async {
     currentAccount = account;
     notifyListeners();
-    return autoLogin();
+    return autoLogin(smsVerificationCode: smsVerificationCode);
   }
 
   Future<Account?> editAccount(
@@ -604,13 +680,12 @@ class SessionManager extends ChangeNotifier {
           'Authorization': 'Bearer ${session.token}',
         },
       );
-      final result = data is Map ? data['result'] : null;
-      if (result is Map) {
-        _applyToken(Map<String, dynamic>.from(result));
-        await _persistSession();
-        notifyListeners();
-        return true;
-      }
+      final attempt = AuthApi.parseLoginResponse(data);
+      if (!attempt.hasToken) return false;
+      _applyToken(attempt);
+      await _persistSession();
+      notifyListeners();
+      return true;
     } catch (_) {
       /* 交给上层兜底重登 */
     }
@@ -642,6 +717,7 @@ class SessionManager extends ChangeNotifier {
     if (await refreshSession()) return true;
     final account = currentAccount;
     if (account == null) return false;
+    _pendingSmsChallenge = null;
     try {
       await login(
         schoolCode: account.schoolCode,
@@ -652,6 +728,10 @@ class SessionManager extends ChangeNotifier {
         silent: true,
       );
       return true;
+    } on SmsVerificationRequired catch (challenge) {
+      _pendingSmsChallenge = challenge;
+      _lastError = _smsChallengeText(challenge);
+      return false;
     } catch (e) {
       _lastError = errorText(e);
       return false;
@@ -660,6 +740,7 @@ class SessionManager extends ChangeNotifier {
 
   Future<void> clearSession() async {
     session.clear();
+    _pendingSmsChallenge = null;
     _stopAutoRefresh();
     await LocalStore.instance.deleteSecret(LocalStore.keySession);
     notifyListeners();
@@ -702,4 +783,3 @@ class SessionManager extends ChangeNotifier {
     notifyListeners();
   }
 }
-

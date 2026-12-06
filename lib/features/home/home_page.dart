@@ -134,31 +134,8 @@ class _HomePageState extends State<HomePage> {
                       icon: const Icon(Icons.swap_horiz),
                       onPressed: () => context.push('/login'),
                     ),
-                    onTap: () => showNativeAndPluginActions(
-                      context,
-                      posId: PluginPositions.homepageUserCard,
-                      pageContext: {
-                        'route': '/home',
-                        'username': _session.session.userName,
-                        'displayName': _session.displayName,
-                        'userId': _session.session.userId,
-                      },
-                      nativeLabel: '安装个人信息插件',
-                      nativeIcon: Icons.person_outline,
-                      onNative: () async {
-                        final install = await confirmDialog(
-                          context,
-                          title: '个人信息插件未安装',
-                          content:
-                              '请先安装个人信息插件后再查看或编辑个人信息。'
-                              '可在插件管理中从索引源安装，或导入 .zytbplugin 文件。',
-                          confirmText: '前往插件管理',
-                        );
-                        if (install && context.mounted) {
-                          context.push('/plugins');
-                        }
-                      },
-                    ),
+                    // 插件入口已隐藏，个人信息卡片不再响应点击：
+                    // 之前没装插件时会弹「请先安装个人信息插件」的提示框，干扰使用。
                   ),
                 ),
                 const SizedBox(height: 8),

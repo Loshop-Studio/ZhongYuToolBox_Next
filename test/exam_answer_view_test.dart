@@ -587,6 +587,91 @@ void main() {
     expect(find.text('上传作答图'), findsNWidgets(3));
   });
 
+  testWidgets('订正模式：已作答也显示订正作答区', (tester) async {
+    await tester.pumpWidget(
+      _host(
+        ExamAnswerView(
+          taskId: 23315692,
+          questionId: 2467265,
+          taskState: 3,
+          detail: {
+            'examAnswered': true,
+            'qstFlows': [
+              {
+                'uuid': 'u1',
+                'number': 1,
+                'score': 5.0,
+                'qstType': 0,
+                'options': ['A', 'B', 'C', 'D'],
+              },
+            ],
+            'answerList': [
+              {
+                'uuid': 'u1',
+                'number': 1,
+                'examAnswers': ['C'],
+                'examComments': ['A'],
+                'score': 0.0,
+              },
+            ],
+          },
+          loading: false,
+          error: null,
+          onRetry: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 订正模式下文案换成「订正 / 完成订正」
+    expect(find.text('订正'), findsOneWidget);
+    expect(find.text('完成订正'), findsOneWidget);
+    expect(find.text('作答'), findsNothing);
+    expect(find.byType(FilterChip), findsNWidgets(4));
+  });
+
+  testWidgets('订正模式：满分的题不显示订正区', (tester) async {
+    await tester.pumpWidget(
+      _host(
+        ExamAnswerView(
+          taskId: 23315692,
+          questionId: 2467273,
+          taskState: 3,
+          detail: {
+            'examAnswered': true,
+            'totalScore': 3.0,
+            'totalAnswerScore': 3.0,
+            'qstFlows': [
+              {
+                'uuid': 'u1',
+                'number': 1,
+                'score': 3.0,
+                'qstType': 0,
+                'options': ['A', 'B', 'C', 'D'],
+              },
+            ],
+            'answerList': [
+              {
+                'uuid': 'u1',
+                'number': 1,
+                'examAnswers': ['C'],
+                'examComments': ['C'],
+                'score': 3.0,
+              },
+            ],
+          },
+          loading: false,
+          error: null,
+          onRetry: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('完成订正'), findsNothing);
+    expect(find.text('订正'), findsNothing);
+  });
+
   testWidgets('没有作答数据时显示空态', (tester) async {
     await tester.pumpWidget(
       _host(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -7,7 +8,6 @@ import '../../core/config/app_config.dart';
 import '../../core/storage/session_manager.dart';
 import '../../data/api/tb_api.dart';
 import '../../features/about/changelog.dart';
-import '../../features/about/feedback_dialog.dart';
 import '../../features/about/update_prompt.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/md3e_shapes.dart';
@@ -116,7 +116,9 @@ class _AboutPageState extends State<AboutPage> {
       _versionMessage = '';
     });
     try {
-      final result = await TbApi.checkUpdate(current: AppConfig.effectiveVersion);
+      final result = await TbApi.checkUpdate(
+        current: AppConfig.effectiveVersion,
+      );
       if (!mounted) return;
       if (result.latest.hasUpdate) {
         setState(() => _versionMessage = '发现新版本 ${result.latest.version}');
@@ -163,7 +165,7 @@ class _AboutPageState extends State<AboutPage> {
         changelog: _changelog,
         onLoadUsage: _loadUsage,
         onCheckUpdate: _checkUpdate,
-        onFeedback: () => FeedbackDialog.show(context),
+        onFeedback: () => context.push('/feedback'),
         onOpenUrl: _openUrl,
       ),
     );
@@ -363,7 +365,7 @@ class AboutHero extends StatelessWidget {
           alignment: WrapAlignment.center,
           children: [
             Md3eTag(
-              '版本 ',
+              '版本 ${AppConfig.effectiveVersion}',
               icon: Icons.tag,
               color: scheme.surfaceContainerHighest,
               foreground: scheme.onSurfaceVariant,
