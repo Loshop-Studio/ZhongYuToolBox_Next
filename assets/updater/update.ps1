@@ -17,7 +17,9 @@ param(
     [Parameter(Mandatory = $true)][string]$Zip,
     [Parameter(Mandatory = $true)][string]$Dir,
     [Parameter(Mandatory = $true)][string]$Exe,
-    [string]$Version = ''
+    [string]$Version = '',
+    # 提权重跑时带上的标记，避免权限一直不足时无限弹 UAC
+    [switch]$Elevated
 )
 
 $ErrorActionPreference = 'Stop'
@@ -117,28 +119,41 @@ try {
         Write-Log "重启主程序：$exePath"
         Start-Process -FilePath $exePath -WorkingDirectory $Dir
     }
-} catch [System.UnauthorizedAccessException], [System.IO.IOException] {
-    # 没有写权限：提权后重跑自己
-    $elevArgs = @(
-        '-NoProfile', '-ExecutionPolicy', 'Bypass',
-        '-File', "`"$PSCommandPath`"",
-        '-ProcessId', $ProcessId,
-        '-Zip', "`"$Zip`"",
-        '-Dir', "`"$Dir`"",
-        '-Exe', "`"$Exe`""
-    )
-    if (-not [string]::IsNullOrWhiteSpace($Version)) {
-        $elevArgs += @('-Version', "`"$Version`"")
-    }
-    $elevArgs = $elevArgs -join ' '
-    Write-Log '解压遇到权限问题，尝试以管理员身份重新执行'
-    try {
-        Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $elevArgs
-    } catch {
-        Write-Log "提权失败：$_"
-        Write-Error "更新失败（需要管理员权限，但提权被拒绝）: $_"
-    }
 } catch {
-    Write-Log "更新失败：$_"
-    Write-Error "更新失败: $_"
+    $message = "$_"
+    Write-Log "更新失败：$message"
+
+    # 权限/占用类错误：提权重试一次（装在 Program Files 时很常见）
+    $permissionIssue = $message -match 'UnauthorizedAccess|denied|拒绝访问|being used by another process|另一个进程'
+
+    if ($permissionIssue -and -not $Elevated) {
+        Write-Log '解压遇到权限问题，尝试以管理员身份重新执行'
+        $elevArgs = @(
+            '-NoProfile', '-ExecutionPolicy', 'Bypass',
+            '-File', "`"$PSCommandPath`"",
+            '-ProcessId', $ProcessId,
+            '-Zip', "`"$Zip`"",
+            '-Dir', "`"$Dir`"",
+            '-Exe', "`"$Exe`"",
+            '-Elevated'
+        )
+        if (-not [string]::IsNullOrWhiteSpace($Version)) {
+            $elevArgs += @('-Version', "`"$Version`"")
+        }
+        try {
+            Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList ($elevArgs -join ' ')
+        } catch {
+            Write-Log "提权失败或被用户取消：$_"
+            Write-Error "更新失败（需要管理员权限，但提权被拒绝）: $_"
+        }
+        return
+    }
+
+    if ($permissionIssue) {
+        Write-Log '提权后仍然无法写入安装目录'
+        Write-Error "更新失败：安装目录不可写（$_）"
+        return
+    }
+
+    Write-Error "更新失败: $message"
 }
