@@ -53,6 +53,39 @@ class UpdateService {
     return target.path;
   }
 
+  /// 安装目录是否可直接写。装在 Program Files 时普通权限写不进去，
+  /// 增量解压会触发 UAC 重新执行，失败率很高 —— 这种情况改走安装包。
+  static bool canWriteInstallDir() {
+    if (!Platform.isWindows) return true;
+    try {
+      final dir = File(Platform.resolvedExecutable).parent;
+      final probe = File('${dir.path}${Platform.pathSeparator}.tb_write_probe');
+      probe.writeAsStringSync('x');
+      probe.deleteSync();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Windows：直接跑安装包（静默安装，UAC 由 setup.exe 自己弹）。
+  static Future<void> applyWindowsInstaller(String setupPath) async {
+    if (!File(setupPath).existsSync()) {
+      throw TbApiException('update_missing', '安装包找不到：$setupPath');
+    }
+    await Process.start(
+      setupPath,
+      const <String>[
+        '/VERYSILENT',
+        '/SUPPRESSMSGBOXES',
+        '/NORESTART',
+        '/NOCANCEL',
+        '/CLOSEAPPLICATIONS',
+      ],
+      mode: ProcessStartMode.detached,
+    );
+  }
+
   /// Windows：记录「正在从 from 升到 to」，下次启动用来判断更新到底有没有生效。
   static Future<void> markPendingUpdate({
     required String from,

@@ -63,7 +63,14 @@ class UpdatePrompt {
       await openDownloadPage();
       return;
     }
-    final asset = result.preferredAsset;
+    // Windows 装在 Program Files 时解压需要管理员，走安装包（静默安装）更稳；
+    // 便携版 / 用户目录仍用增量包，省流量。
+    final useInstaller = Platform.isWindows &&
+        result.assets.containsKey('installer') &&
+        !UpdateService.canWriteInstallDir();
+    final asset = useInstaller
+        ? result.assets['installer']!
+        : result.preferredAsset;
     if (asset == null || asset.url.isEmpty) {
       await openDownloadPage();
       return;
@@ -122,10 +129,14 @@ class UpdatePrompt {
           from: AppConfig.effectiveVersion,
           to: result.latest.version,
         );
-        await UpdateService.applyWindowsUpdate(
-          downloadedPath,
-          version: result.latest.version,
-        );
+        if (useInstaller) {
+          await UpdateService.applyWindowsInstaller(downloadedPath);
+        } else {
+          await UpdateService.applyWindowsUpdate(
+            downloadedPath,
+            version: result.latest.version,
+          );
+        }
         // 用原生通道退出：它会先等 Dart 侧收尾，再由原生 TerminateProcess 硬退出，
         // 不会卡在窗口析构里（那样更新器会一直等不到进程结束 → 看起来就是卡死）。
         await UpdateService.requestWindowsExit();
