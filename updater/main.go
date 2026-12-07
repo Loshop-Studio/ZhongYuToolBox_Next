@@ -141,12 +141,31 @@ func main() {
 	flag.Parse()
 	loadIcon()
 
+	// 双击运行时的兜底：自己找同目录的更新包、从注册表找安装目录
+	if *flagZip == "" {
+		*flagZip = findUpdateZip()
+	}
+	if *flagDir == "" {
+		*flagDir = installDirFromRegistry()
+	}
+
 	if *flagZip == "" || *flagDir == "" {
-		fmt.Fprintln(os.Stderr, "缺少 -zip / -dir")
-		os.Exit(2)
+		status = "缺少更新信息"
+		hint = "请从 App 内点击「下载更新」，或把更新包和本程序放在同一目录"
+		showHelpAndExit()
+		return
 	}
 
 	go work()
+	runWindow()
+}
+
+// showHelpAndExit 只显示提示窗口，5 秒后自己关掉（双击误开时不会一闪而过）
+func showHelpAndExit() {
+	go func() {
+		sleepMS(5000)
+		closeWindow()
+	}()
 	runWindow()
 }
 

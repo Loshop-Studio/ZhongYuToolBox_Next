@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -235,3 +236,79 @@ func updateUninstallEntry(dir, version string) {
 		}
 	}
 }
+
+// findUpdateZip 在自身目录里找最新的 *update*.zip（双击运行时用）
+func findUpdateZip() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	entries, err := os.ReadDir(filepath.Dir(exe))
+	if err != nil {
+		return ""
+	}
+	var best string
+	var bestTime time.Time
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := strings.ToLower(e.Name())
+		if !strings.Contains(name, "update") || !strings.HasSuffix(name, ".zip") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		if info.ModTime().After(bestTime) {
+			best = filepath.Join(filepath.Dir(exe), e.Name())
+			bestTime = info.ModTime()
+		}
+	}
+	return best
+}
+
+// installDirFromRegistry 从「应用和功能」里找中育Toolbox 的安装目录
+func installDirFromRegistry() string {
+	roots := []struct {
+		root registry.Key
+		path string
+	}{
+		{registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`},
+		{registry.LOCAL_MACHINE, `SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`},
+		{registry.CURRENT_USER, `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`},
+	}
+	for _, r := range roots {
+		parent, err := registry.OpenKey(r.root, r.path, registry.ENUMERATE_SUB_KEYS|registry.READ)
+		if err != nil {
+			continue
+		}
+		names, err := parent.ReadSubKeyNames(-1)
+		parent.Close()
+		if err != nil {
+			continue
+		}
+		for _, name := range names {
+			sub, err := registry.OpenKey(r.root, r.path+`\`+name, registry.QUERY_VALUE)
+			if err != nil {
+				continue
+			}
+			display, _, _ := sub.GetStringValue("DisplayName")
+			loc, _, locErr := sub.GetStringValue("InstallLocation")
+			sub.Close()
+			if locErr != nil || loc == "" {
+				continue
+			}
+			if !strings.Contains(strings.ToLower(display), "toolbox") {
+				continue
+			}
+			if _, err := os.Stat(filepath.Join(loc, flagExeName)); err == nil {
+				return loc
+			}
+		}
+	}
+	return ""
+}
+
+const flagExeName = "zhongyu_toolbox.exe"
