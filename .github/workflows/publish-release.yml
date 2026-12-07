@@ -32,8 +32,20 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: updater/launcher/go.mod
+          cache: false
       - run: flutter pub get
       - run: flutter build windows --release --no-tree-shake-icons --dart-define=TB_CHANNEL=stable --dart-define=TB_SIGN_SECRET=${{ secrets.TB_CLIENT_SECRET }}
+      - name: Build update launcher
+        shell: pwsh
+        working-directory: updater/launcher
+        run: |
+          go build -ldflags "-s -w -H=windowsgui" -o "$PWD\..\..\build\windows\x64\runner\Release\zhongyu_update_launcher.exe" .
+          $exe = '..\..\build\windows\x64\runner\Release\zhongyu_update_launcher.exe'
+          if (-not (Test-Path $exe)) { throw 'zhongyu_update_launcher.exe 构建失败' }
+          Write-Host ("launcher  " + [math]::Round((Get-Item $exe).Length / 1MB, 2) + " MB")
       - name: Install and verify Windows release bundle
         shell: pwsh
         run: |

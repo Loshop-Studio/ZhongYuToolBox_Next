@@ -79,6 +79,21 @@ class UpdateService {
       throw TbApiException('update_missing', '安装包找不到：$setupPath');
     }
     final installDir = File(Platform.resolvedExecutable).parent.path;
+
+    // 优先用启动器：它负责画「正在更新中」大图，再静默跑安装包（Inno 自己做不到）
+    final launcher = File(
+      '$installDir${Platform.pathSeparator}zhongyu_update_launcher.exe',
+    );
+    if (launcher.existsSync()) {
+      await Process.start(
+        launcher.path,
+        <String>['-setup', setupPath, '-dir', installDir],
+        mode: ProcessStartMode.detached,
+      );
+      debugPrint('[update] 使用 zhongyu_update_launcher.exe 执行安装包');
+      return;
+    }
+
     await Process.start(
       setupPath,
       <String>[
