@@ -24,6 +24,10 @@
 #ifndef DeltaDir
   #define DeltaDir "..\build\delta"
 #endif
+; 仅供本地测试用：ISCC /DPriv=lowest 可以免 UAC
+#ifndef Priv
+  #define Priv "admin"
+#endif
 
 [Setup]
 AppId={#MyAppId}
@@ -46,6 +50,7 @@ OutputBaseFilename=zhongyu-toolbox-windows-v{#MyAppVersion}-update
 Compression=lzma2/max
 SolidCompression=yes
 ; 运行中的 App 由 Inno 负责关掉；安装完不自动重启，交给 [Run] 拉起新版本
+PrivilegesRequired={#Priv}
 CloseApplications=yes
 RestartApplications=no
 WizardStyle=modern
