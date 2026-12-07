@@ -77,25 +77,9 @@ Source: "{#IconFile}"; Flags: dontcopy
 Filename: "{app}\{#MyAppExe}"; Flags: nowait postinstall
 
 [Code]
-// 双击运行时不显示任何向导：直接以静默方式重新拉起自己，
-// 由客户端（App 内更新）或这里的静默副本完成安装，全程无需点击。
-function InitializeSetup(): Boolean;
-var
-  Params: String;
-  ResultCode: Integer;
-  TargetDir: String;
-begin
-  Result := True;
-  if WizardSilent() then
-    Exit;
-  TargetDir := ExpandConstant('{param:DIR|}');
-  Params := '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS';
-  if TargetDir <> '' then
-    Params := Params + ' /DIR="' + TargetDir + '"';
-  if Exec(ExpandConstant('{srcexe}'), Params, '', SW_SHOWNORMAL, ewNoWait, ResultCode) then
-    Result := False;
-end;
-
+// 说明：Inno 7 的 setup 是「stub + 自解压」结构，运行期间无法可靠地重新拉起自己
+// （Exec({srcexe}) 会因单实例/临时目录冲突而失败），所以这里不做自绘窗口，
+// 也不强行隐藏向导：App 内更新统一用 /VERYSILENT（完全静默、无任何按钮）。
 procedure DeleteRemovedFiles();
 var
   Lines: TArrayOfString;
@@ -122,7 +106,6 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  // 先删掉上一版残留，再覆盖文件
   if CurStep = ssInstall then
     DeleteRemovedFiles();
 end;
