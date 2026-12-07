@@ -66,7 +66,7 @@ jobs:
           cache: true
       - uses: actions/setup-go@v5
         with:
-          go-version-file: updater/launcher/go.mod
+          go-version-file: updater/go.mod
           cache: false
       - name: Apply dev identity and version
         shell: pwsh
@@ -98,11 +98,11 @@ jobs:
           $releaseDir = Join-Path $PWD 'build/windows/x64/runner/Release'
           cmake -S windows -B build/windows/x64 -G 'Visual Studio 17 2022' -A x64 -DCMAKE_INSTALL_PREFIX="$releaseDir"
           cmake --build build/windows/x64 --config Release --target INSTALL
-          # 更新启动器跟着一起进包（负责画「正在更新中」大图）
-          Push-Location updater\launcher
-          go build -ldflags "-s -w -H=windowsgui" -o "$releaseDir\zhongyu_update_launcher.exe" .
+          # Go 更新器跟着一起进包（画「正在更新中」大图 + 解压替换 + 自己提权）
+          Push-Location updater
+          go build -ldflags "-s -w -H=windowsgui" -o "$releaseDir\zhongyu_updater.exe" .
           Pop-Location
-          if (-not (Test-Path "$releaseDir\zhongyu_update_launcher.exe")) { throw 'launcher 构建失败' }
+          if (-not (Test-Path "$releaseDir\zhongyu_updater.exe")) { throw 'zhongyu_updater.exe 构建失败' }
           # 运行库没打进去的话，没装 VC++ 可再发行包的机器会直接起不来
           $required = @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
           $missing = $required | Where-Object { -not (Test-Path (Join-Path $releaseDir $_)) }

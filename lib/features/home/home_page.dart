@@ -16,6 +16,7 @@ import '../../shared/widgets/plugin_actions.dart';
 import '../../shared/widgets/common.dart';
 import '../assessment/exam_pending_store.dart';
 import '../qa/qa_unread_store.dart';
+import '../search/global_search_launcher.dart';
 import 'message_badge_button.dart';
 import 'message_unread_store.dart';
 
@@ -90,6 +91,11 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(
         title: const Text('主页'),
         actions: [
+          IconButton(
+            tooltip: '全局搜索（Ctrl+F）',
+            icon: const Icon(Icons.search),
+            onPressed: GlobalSearchLauncher.instance.open,
+          ),
           const MessageBadgeButton(),
           IconButton(
             tooltip: '设置',

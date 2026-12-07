@@ -1,13 +1,13 @@
-// 中育Toolbox 更新启动器
+// 中育Toolbox Windows 更新器（纯 Go，不依赖 Inno Setup / PowerShell）
 //
-// 作用：给增量更新包套一层「正在更新中」的大图窗口。
-// Inno Setup 7 是 stub + 自解压结构，无法在同一进程里既显示自定义窗口又静默安装，
-// 所以这里用一个独立的小程序：
+// 由客户端在下载完增量包（zip）后启动：
 //
-//	zhongyu_update_launcher.exe -setup <更新包.exe> [-dir <安装目录>]
+//	zhongyu_updater.exe -pid <主进程 PID> -zip <更新包 zip> -dir <安装目录> \
+//	                    -exe zhongyu_toolbox.exe [-version <新版本>] [-elevated]
 //
-// 流程：居中显示大图 → 以管理员身份静默运行更新包 → 等它结束 → 关窗口。
-// 更新包自己负责关掉 App、替换文件、更新卸载信息、装完重启（[Run]）。
+// 流程：显示「正在更新中」大图 → 等主进程退出 → 解压覆盖 + 按 manifest 删除
+//       → 同步卸载信息版本 → 重启主程序。
+// 目录写不进去（装在 Program Files）时，自己用 runas 重新启动自己。
 package main
 
 import (
@@ -18,7 +18,6 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -30,39 +29,44 @@ import (
 var iconPNG []byte
 
 var (
-	flagSetup = flag.String("setup", "", "更新包路径（Inno setup）")
-	flagDir   = flag.String("dir", "", "安装目录，省略则让安装包按注册表定位")
+	flagPID      = flag.Int("pid", 0, "主进程 PID")
+	flagZip      = flag.String("zip", "", "更新包 zip 路径")
+	flagDir      = flag.String("dir", "", "安装目录")
+	flagExe      = flag.String("exe", "zhongyu_toolbox.exe", "主程序文件名")
+	flagVersion  = flag.String("version", "", "新版本号，用于同步卸载信息")
+	flagElevated = flag.Bool("elevated", false, "已经以管理员身份运行")
 )
 
 const (
 	windowWidth  = 560
 	windowHeight = 340
-	bgB, bgG, bgR = 0xFB, 0xF6, 0xF7 // #F7F6FB
+	bgR, bgG, bgB = 0xF7, 0xF6, 0xFB
 )
 
 var (
 	user32   = windows.NewLazySystemDLL("user32.dll")
 	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
-	shell32  = windows.NewLazySystemDLL("shell32.dll")
 	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
 
-	pRegisterClassExW = user32.NewProc("RegisterClassExW")
-	pCreateWindowExW  = user32.NewProc("CreateWindowExW")
-	pDefWindowProcW   = user32.NewProc("DefWindowProcW")
-	pShowWindow       = user32.NewProc("ShowWindow")
-	pGetMessageW      = user32.NewProc("GetMessageW")
-	pTranslateMessage = user32.NewProc("TranslateMessage")
-	pDispatchMessageW = user32.NewProc("DispatchMessageW")
-	pBeginPaint       = user32.NewProc("BeginPaint")
-	pEndPaint         = user32.NewProc("EndPaint")
-	pGetClientRect    = user32.NewProc("GetClientRect")
-	pPostQuitMessage  = user32.NewProc("PostQuitMessage")
-	pPostMessageW     = user32.NewProc("PostMessageW")
-	pFillRect         = user32.NewProc("FillRect")
-	pDrawTextW        = user32.NewProc("DrawTextW")
-	pSetWindowRgn     = user32.NewProc("SetWindowRgn")
-	pGetSystemMetric  = user32.NewProc("GetSystemMetrics")
-	pSetProcessDpiCtx = user32.NewProc("SetProcessDpiAwarenessContext")
+	pRegisterClassExW  = user32.NewProc("RegisterClassExW")
+	pCreateWindowExW   = user32.NewProc("CreateWindowExW")
+	pDefWindowProcW    = user32.NewProc("DefWindowProcW")
+	pShowWindow        = user32.NewProc("ShowWindow")
+	pUpdateWindow      = user32.NewProc("UpdateWindow")
+	pGetMessageW       = user32.NewProc("GetMessageW")
+	pTranslateMessage  = user32.NewProc("TranslateMessage")
+	pDispatchMessageW  = user32.NewProc("DispatchMessageW")
+	pBeginPaint        = user32.NewProc("BeginPaint")
+	pEndPaint          = user32.NewProc("EndPaint")
+	pGetClientRect     = user32.NewProc("GetClientRect")
+	pPostQuitMessage   = user32.NewProc("PostQuitMessage")
+	pPostMessageW      = user32.NewProc("PostMessageW")
+	pFillRect          = user32.NewProc("FillRect")
+	pDrawTextW         = user32.NewProc("DrawTextW")
+	pSetWindowRgn      = user32.NewProc("SetWindowRgn")
+	pGetSystemMetric   = user32.NewProc("GetSystemMetrics")
+	pSetProcessDpiCtx  = user32.NewProc("SetProcessDpiAwarenessContext")
+	pInvalidateRect    = user32.NewProc("InvalidateRect")
 
 	pCreateSolidBrush = gdi32.NewProc("CreateSolidBrush")
 	pSetTextColor     = gdi32.NewProc("SetTextColor")
@@ -73,10 +77,7 @@ var (
 	pStretchDIBits    = gdi32.NewProc("StretchDIBits")
 	pCreateRoundRect  = gdi32.NewProc("CreateRoundRectRgn")
 
-	pShellExecuteExW  = shell32.NewProc("ShellExecuteExW")
-	pWaitForSingleObj = kernel32.NewProc("WaitForSingleObject")
 	pGetModuleHandleW = kernel32.NewProc("GetModuleHandleW")
-	pCloseHandle      = kernel32.NewProc("CloseHandle")
 )
 
 type wndClassExW struct {
@@ -128,90 +129,36 @@ type bitmapInfoHeader struct {
 	biClrImportant  uint32
 }
 
-type shellExecuteInfo struct {
-	cbSize       uint32
-	fMask        uint32
-	hwnd         windows.Handle
-	lpVerb       *uint16
-	lpFile       *uint16
-	lpParameters *uint16
-	lpDirectory  *uint16
-	nShow        int32
-	hInstApp     windows.Handle
-	lpIDList     uintptr
-	lpClass      *uint16
-	hkeyClass    windows.Handle
-	dwHotKey     uint32
-	hIcon        windows.Handle
-	hProcess     windows.Handle
-}
-
 var (
 	iconSize = 128
 	iconBits []byte
 	hwndMain windows.Handle
-	status   = "正在更新中…"
+	status   = "正在准备更新…"
+	hint    = "请稍候，更新完成后会自动启动"
 )
 
 func main() {
 	flag.Parse()
-	if *flagSetup == "" {
-		// 双击运行：自动找同目录下的更新包（*-update*.exe）
-		*flagSetup = findUpdatePackage()
-	}
-	if *flagSetup == "" {
-		fmt.Fprintln(os.Stderr, "缺少 -setup 参数，且同目录下没有找到 *-update*.exe")
+	loadIcon()
+
+	if *flagZip == "" || *flagDir == "" {
+		fmt.Fprintln(os.Stderr, "缺少 -zip / -dir")
 		os.Exit(2)
 	}
-	loadIcon()
-	runUI()
+
+	go work()
+	runWindow()
 }
 
-// findUpdatePackage 在启动器所在目录里找最新的 *update*.exe
-func findUpdatePackage() string {
-	exe, err := os.Executable()
-	if err != nil {
-		return ""
-	}
-	entries, err := os.ReadDir(filepath.Dir(exe))
-	if err != nil {
-		return ""
-	}
-	var best string
-	var bestTime time.Time
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		name := strings.ToLower(e.Name())
-		if !strings.Contains(name, "update") || !strings.HasSuffix(name, ".exe") {
-			continue
-		}
-		if name == strings.ToLower(filepath.Base(exe)) {
-			continue
-		}
-		info, err := e.Info()
-		if err != nil {
-			continue
-		}
-		if info.ModTime().After(bestTime) {
-			best = filepath.Join(filepath.Dir(exe), e.Name())
-			bestTime = info.ModTime()
-		}
-	}
-	return best
-}
-
-func runUI() {
-	// 高 DPI 下文字不糊（DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4）
+func runWindow() {
 	pSetProcessDpiCtx.Call(^uintptr(3))
 
-	className, _ := windows.UTF16PtrFromString("TbUpdateLauncherWnd")
+	className, _ := windows.UTF16PtrFromString("TbUpdaterWnd")
 	title, _ := windows.UTF16PtrFromString("中育Toolbox 正在更新中")
 	hInst, _, _ := pGetModuleHandleW.Call(0)
 
 	wc := wndClassExW{
-		style:         0x0003, // CS_VREDRAW|CS_HREDRAW
+		style:         0x0003,
 		lpfnWndProc:   syscall.NewCallback(wndProc),
 		hInstance:     windows.Handle(hInst),
 		lpszClassName: className,
@@ -241,9 +188,8 @@ func runUI() {
 	if rgn, _, _ := pCreateRoundRect.Call(0, 0, windowWidth, windowHeight, 18, 18); rgn != 0 {
 		pSetWindowRgn.Call(hwnd, rgn, 1)
 	}
-	pShowWindow.Call(hwnd, 5) // SW_SHOW
-
-	go install()
+	pShowWindow.Call(hwnd, 5)
+	pUpdateWindow.Call(hwnd)
 
 	var m msg
 	for {
@@ -256,53 +202,14 @@ func runUI() {
 	}
 }
 
-func install() {
-	time.Sleep(700 * time.Millisecond)
-
-	setup, err := filepath.Abs(*flagSetup)
-	if err != nil || !fileExists(setup) {
-		fail("更新包不存在，请重新下载")
-		return
-	}
-
-	verb, _ := windows.UTF16PtrFromString("runas")
-	file, _ := windows.UTF16PtrFromString(setup)
-	params, _ := windows.UTF16PtrFromString(buildParams())
-	dir, _ := windows.UTF16PtrFromString(filepath.Dir(setup))
-
-	sei := shellExecuteInfo{
-		fMask:        0x00000040, // SEE_MASK_NOCLOSEPROCESS
-		lpVerb:       verb,
-		lpFile:       file,
-		lpParameters: params,
-		lpDirectory:  dir,
-		nShow:        0, // SW_HIDE
-	}
-	sei.cbSize = uint32(unsafe.Sizeof(sei))
-
-	ok, _, _ := pShellExecuteExW.Call(uintptr(unsafe.Pointer(&sei)))
-	if ok == 0 || sei.hProcess == 0 {
-		fail("无法启动更新包（可能取消了管理员授权）")
-		return
-	}
-	pWaitForSingleObj.Call(uintptr(sei.hProcess), 0xFFFFFFFF) // INFINITE
-	pCloseHandle.Call(uintptr(sei.hProcess))
-	closeWindow()
-}
-
-func buildParams() string {
-	p := "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS"
-	if *flagDir != "" {
-		p += ` /DIR="` + *flagDir + `"`
-	}
-	return p
-}
-
-func fail(text string) {
+func setStatus(text, sub string) {
 	status = text
-	repaint()
-	time.Sleep(5 * time.Second)
-	closeWindow()
+	if sub != "" {
+		hint = sub
+	}
+	if hwndMain != 0 {
+		pInvalidateRect.Call(uintptr(hwndMain), 0, 1)
+	}
 }
 
 func closeWindow() {
@@ -311,10 +218,66 @@ func closeWindow() {
 	}
 }
 
-func repaint() {
-	if hwndMain != 0 {
-		pPostMessageW.Call(uintptr(hwndMain), 0x000F, 0, 0) // WM_PAINT
+// work 真正的更新流程
+func work() {
+	waitForExit(*flagPID)
+	sleepMS(600)
+
+	if err := probeWritable(*flagDir); err != nil {
+		if *flagElevated || !isPermissionError(err) {
+			fail("安装目录不可写：" + err.Error())
+			return
+		}
+		setStatus("需要管理员权限…", "正在请求授权，请在弹出的窗口里点「是」")
+		if err := relaunchElevated(); err != nil {
+			fail(err.Error())
+			return
+		}
+		// 交给提权后的自己，本进程退出
+		sleepMS(300)
+		os.Exit(0)
 	}
+
+	setStatus("正在更新中…", "请稍候，更新完成后会自动启动")
+
+	count, err := apply(*flagZip, *flagDir)
+	if err != nil {
+		if isPermissionError(err) && !*flagElevated {
+			setStatus("需要管理员权限…", "正在请求授权，请在弹出的窗口里点「是」")
+			if e := relaunchElevated(); e != nil {
+				fail(e.Error())
+				return
+			}
+			os.Exit(0)
+		}
+		fail("更新失败：" + err.Error())
+		return
+	}
+
+	updateUninstallEntry(*flagDir, *flagVersion)
+
+	exePath := filepath.Join(*flagDir, *flagExe)
+	if _, err := os.Stat(exePath); err == nil {
+		setStatus("更新完成，正在启动…", fmt.Sprintf("已更新 %d 个文件", count))
+		sleepMS(400)
+		if err := startApp(exePath, *flagDir); err != nil {
+			fail("启动失败：" + err.Error())
+			return
+		}
+		sleepMS(400)
+		closeWindow()
+		return
+	}
+
+	setStatus("更新完成", "主程序不存在，请到官网重新安装")
+	sleepMS(2500)
+	closeWindow()
+}
+
+func fail(text string) {
+	setStatus("更新没有完成", text)
+	sleepMS(6000)
+	closeWindow()
 }
 
 func wndProc(hwnd windows.Handle, message uint32, wParam, lParam uintptr) uintptr {
@@ -340,15 +303,13 @@ func paint(hwnd windows.Handle) {
 	if hdc == 0 {
 		return
 	}
-
 	var rc rect
 	pGetClientRect.Call(uintptr(hwnd), uintptr(unsafe.Pointer(&rc)))
 
 	brush, _, _ := pCreateSolidBrush.Call(bgR<<16 | bgG<<8 | bgB)
 	pFillRect.Call(hdc, uintptr(unsafe.Pointer(&rc)), brush)
 	pDeleteObject.Call(brush)
-
-	pSetBkMode.Call(hdc, 1) // TRANSPARENT
+	pSetBkMode.Call(hdc, 1)
 
 	if iconBits != nil {
 		x := (windowWidth - iconSize) / 2
@@ -360,42 +321,34 @@ func paint(hwnd windows.Handle) {
 			biBitCount:  32,
 			biSizeImage: uint32(len(iconBits)),
 		}
-		pStretchDIBits.Call(
-			hdc,
+		pStretchDIBits.Call(hdc,
 			uintptr(x), 40, uintptr(iconSize), uintptr(iconSize),
 			0, 0, uintptr(iconSize), uintptr(iconSize),
 			uintptr(unsafe.Pointer(&iconBits[0])),
-			uintptr(unsafe.Pointer(&bmi)),
-			0, 0x00CC0020, // SRCCOPY
-		)
+			uintptr(unsafe.Pointer(&bmi)), 0, 0x00CC0020)
 	}
 
 	drawText(hdc, "中育Toolbox", 188, 20, 700, 0x001F1B1B)
 	drawText(hdc, status, 226, 13, 400, 0x00725D5A)
-	drawText(hdc, "请稍候，更新完成后会自动启动", 266, 9, 400, 0x00999999)
+	drawText(hdc, hint, 266, 9, 400, 0x00999999)
 }
 
 func drawText(hdc uintptr, text string, top, size, weight int, color uintptr) {
 	fontName, _ := windows.UTF16PtrFromString("Microsoft YaHei UI")
 	font, _, _ := pCreateFontW.Call(
 		uintptr(-size*96/72), 0, 0, 0, uintptr(weight),
-		0, 0, 0, 0x86, // GB2312_CHARSET
-		0, 0, 0, 0,
-		uintptr(unsafe.Pointer(fontName)),
-	)
+		0, 0, 0, 0x86, 0, 0, 0, 0,
+		uintptr(unsafe.Pointer(fontName)))
 	old, _, _ := pSelectObject.Call(hdc, font)
 	pSetTextColor.Call(hdc, color)
-
 	wtext, _ := windows.UTF16PtrFromString(text)
 	rc := rect{0, int32(top), int32(windowWidth), int32(top + 34)}
 	pDrawTextW.Call(hdc, uintptr(unsafe.Pointer(wtext)), ^uintptr(0),
-		uintptr(unsafe.Pointer(&rc)), 0x0001|0x0004) // DT_CENTER|DT_SINGLELINE
-
+		uintptr(unsafe.Pointer(&rc)), 0x0001|0x0004)
 	pSelectObject.Call(hdc, old)
 	pDeleteObject.Call(font)
 }
 
-// loadIcon 把内嵌 PNG 缩放到 128x128，按背景色合成成 BGRA（GDI 不处理 alpha）
 func loadIcon() {
 	img, err := png.Decode(bytes.NewReader(iconPNG))
 	if err != nil {
@@ -407,12 +360,11 @@ func loadIcon() {
 		for x := 0; x < iconSize; x++ {
 			sx := src.Min.X + (x*src.Dx())/iconSize
 			sy := src.Min.Y + (y*src.Dy())/iconSize
-			r, g, b, a := img.At(sx, sy).RGBA() // 预乘 alpha 的 16 位值
+			r, g, b, a := img.At(sx, sy).RGBA()
 			na := uint32(0xFFFF) - a
 			r = r + uint32(bgR)*na/0xFF
 			g = g + uint32(bgG)*na/0xFF
 			b = b + uint32(bgB)*na/0xFF
-			i := (y*iconSize + x) * 4
 			if r > 0xFFFF {
 				r = 0xFFFF
 			}
@@ -422,6 +374,7 @@ func loadIcon() {
 			if b > 0xFFFF {
 				b = 0xFFFF
 			}
+			i := (y*iconSize + x) * 4
 			iconBits[i] = byte(b >> 8)
 			iconBits[i+1] = byte(g >> 8)
 			iconBits[i+2] = byte(r >> 8)
@@ -430,7 +383,5 @@ func loadIcon() {
 	}
 }
 
-func fileExists(p string) bool {
-	st, err := os.Stat(p)
-	return err == nil && !st.IsDir()
-}
+func sleepMS(ms int) { time.Sleep(time.Duration(ms) * time.Millisecond) }
+

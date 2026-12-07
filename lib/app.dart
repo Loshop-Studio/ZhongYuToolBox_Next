@@ -21,6 +21,8 @@ import 'features/about/update_prompt.dart';
 import 'features/about/update_service.dart';
 import 'features/auth/block_page.dart';
 import 'features/resources/cloud_note_text_font.dart';
+import 'features/search/global_search_host.dart';
+import 'features/search/global_search_index.dart';
 import 'router.dart';
 import 'core/plugins/runtime/plugin_injection_host.dart';
 
@@ -42,6 +44,12 @@ class _ZhongYuAppState extends State<ZhongYuApp> with WidgetsBindingObserver {
   /// 上次自更新没生效（更新器没跑起来 / 被 UAC 拦下 / 文件没替换）
   bool _failedUpdateHint = false;
 
+  /// 全局搜索索引是否已随登录态启动（避免重复启动 / 重复停止）。
+  bool _searchIndexRunning = false;
+
+  /// 当前索引所属账号；切换账号时立即清空重建。
+  String _searchIndexAccountKey = '';
+
   static const Locale _locale = Locale('zh', 'CN');
   static const List<LocalizationsDelegate<dynamic>> _delegates = [
     GlobalMaterialLocalizations.delegate,
@@ -54,6 +62,8 @@ class _ZhongYuAppState extends State<ZhongYuApp> with WidgetsBindingObserver {
     super.initState();
     ThemePrefs.instance.addListener(_onThemeChanged);
     WidgetsBinding.instance.addObserver(this);
+    // 登录后启动全局搜索的后台索引（每 5 分钟刷新一次）。
+    SessionManager.instance.addListener(_syncSearchIndexRefresh);
     _bootstrap();
     // 首帧后再同步窗口外观，此时引擎与平台通道已就绪。
     WidgetsBinding.instance.addPostFrameCallback(
@@ -65,7 +75,35 @@ class _ZhongYuAppState extends State<ZhongYuApp> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     ThemePrefs.instance.removeListener(_onThemeChanged);
+    SessionManager.instance.removeListener(_syncSearchIndexRefresh);
+    GlobalSearchIndex.instance.stopAutoRefresh();
     super.dispose();
+  }
+
+  /// 登录态变化时启停后台索引刷新。
+  void _syncSearchIndexRefresh() {
+    final session = SessionManager.instance;
+    final loggedIn = session.isLoggedIn;
+    final accountKey = session.accountKey;
+    if (!loggedIn) {
+      if (!_searchIndexRunning) return;
+      _searchIndexRunning = false;
+      _searchIndexAccountKey = accountKey;
+      GlobalSearchIndex.instance.stopAutoRefresh();
+      return;
+    }
+    if (!_searchIndexRunning) {
+      _searchIndexRunning = true;
+      _searchIndexAccountKey = accountKey;
+      GlobalSearchIndex.instance.startAutoRefresh();
+      return;
+    }
+    if (accountKey != _searchIndexAccountKey) {
+      _searchIndexAccountKey = accountKey;
+      // 换账号：先清空旧索引，再立刻重建，不等下一个 5 分钟。
+      GlobalSearchIndex.instance.resetForAccount(accountKey);
+      unawaited(GlobalSearchIndex.instance.refreshAll());
+    }
   }
 
   /// 系统亮暗变化：跟随系统时要同步原生窗口标题栏。
@@ -334,8 +372,11 @@ class _ZhongYuAppState extends State<ZhongYuApp> with WidgetsBindingObserver {
             // 没有 AppBar 的页面也要正确显示状态栏 / 导航栏图标。
             return AnnotatedRegion<SystemUiOverlayStyle>(
               value: AppTheme.overlayStyle(Theme.of(context).colorScheme),
-              child: PluginInjectionHost(
-                child: child ?? const SizedBox.shrink(),
+              child: GlobalSearchHost(
+                navigatorKey: rootNavigatorKey,
+                child: PluginInjectionHost(
+                  child: child ?? const SizedBox.shrink(),
+                ),
               ),
             );
           },

@@ -64,42 +64,13 @@ class UpdatePrompt {
       return;
     }
     // Windows 更新优先级：
-    //   update_exe  Inno 增量安装包（几 MB，静默安装，最稳）
-    //   update      旧的增量 zip（走 update.ps1 解压，留给老服务端）
-    //   installer   全量安装包（兜底）
-    TbUpdateAsset? asset;
-    var runInstaller = false;
-    if (Platform.isWindows) {
-      final updateExe = result.assets['update_exe'];
-      final updateZip = result.assets['update'];
-      final installer = result.assets['installer'];
-      if (updateExe != null && updateExe.url.isNotEmpty) {
-        asset = updateExe;
-        runInstaller = true;
-      } else if (updateZip != null && updateZip.url.isNotEmpty) {
-        asset = updateZip;
-      } else {
-        // 没有增量包时：安装版走 setup.exe（自带提权/注册表/重启），
-        // 便携版继续用全量 zip 原地覆盖——避免把便携版另装一份到系统目录。
-        // 判断依据是安装目录里有没有 Inno 的 unins000.exe，
-        // 这样用户自定义安装路径（D:\Apps\…）也能正确识别，不依赖 Program Files 字面量。
-        final installDir = Directory(
-          File(Platform.resolvedExecutable).parent.path,
-        );
-        final isInnoInstall = File(
-          '${installDir.path}${Platform.pathSeparator}unins000.exe',
-        ).existsSync();
-        if (isInnoInstall && installer != null && installer.url.isNotEmpty) {
-          asset = installer;
-          runInstaller = true;
-        } else {
-          asset = result.assets['portable'] ?? installer;
-          runInstaller = asset != null && asset.url.endsWith('.exe');
-        }
-      }
-    } else {
-      asset = result.preferredAsset;
-    }
+    // 只走 zip + 自带的 Go 更新器（zhongyu_updater.exe）：不再依赖 Inno / PowerShell。
+    // update（增量 zip）优先；没有就退回 portable（全量 zip，同样能解压覆盖）。
+    final TbUpdateAsset? asset = Platform.isWindows
+        ? (result.assets['update']?.url.isNotEmpty == true
+            ? result.assets['update']
+            : result.assets['portable'])
+        : result.preferredAsset;
     if (asset == null || asset.url.isEmpty) {
       await openDownloadPage();
       return;
@@ -158,18 +129,12 @@ class UpdatePrompt {
           from: AppConfig.effectiveVersion,
           to: result.latest.version,
         );
-        // 安装包本身是静默的（不弹任何向导/按钮），所以「正在更新中」这块由 App 画
-        if (context.mounted) _showUpdatingOverlay(context);
-        await Future<void>.delayed(const Duration(milliseconds: 700));
-        if (runInstaller) {
-          await UpdateService.applyWindowsInstaller(downloadedPath);
-        } else {
-          await UpdateService.applyWindowsUpdate(
-            downloadedPath,
-            version: result.latest.version,
-          );
-        }
-        await Future<void>.delayed(const Duration(seconds: 2));
+        // 「正在更新中」由 Go 更新器自己画（无边框大图窗口），这里不再叠 Flutter 弹层
+        await UpdateService.applyWindowsUpdate(
+          downloadedPath,
+          version: result.latest.version,
+        );
+        await Future<void>.delayed(const Duration(seconds: 1));
         // 用原生通道退出：它会先等 Dart 侧收尾，再由原生 TerminateProcess 硬退出，
         // 不会卡在窗口析构里（那样更新器会一直等不到进程结束 → 看起来就是卡死）。
         await UpdateService.requestWindowsExit();
@@ -236,60 +201,5 @@ class UpdatePrompt {
     if (uri != null && await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
-  }
-
-  /// Windows 更新时铺一层「正在更新中」，代替安装包自己的向导界面
-  static void _showUpdatingOverlay(BuildContext context) {
-    unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        useRootNavigator: true,
-        builder: (_) => const _UpdatingDialog(),
-      ),
-    );
-  }
-}
-
-/// 更新过程中全屏展示的画面：大图标 + 「中育Toolbox / 正在更新中…」
-class _UpdatingDialog extends StatelessWidget {
-  const _UpdatingDialog();
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return PopScope(
-      canPop: false,
-      child: Dialog(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 56, vertical: 36),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Image.asset('assets/icon/icon.png', width: 112, height: 112),
-              const SizedBox(height: 22),
-              Text(
-                '中育Toolbox',
-                style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w700,
-                  color: scheme.onSurface,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                '正在更新中…',
-                style: TextStyle(fontSize: 16, color: scheme.onSurfaceVariant),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                '请稍候，更新完成后会自动启动',
-                style: TextStyle(fontSize: 12, color: scheme.outline),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }

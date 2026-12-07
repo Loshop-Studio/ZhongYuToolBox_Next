@@ -34,18 +34,18 @@ jobs:
           cache: true
       - uses: actions/setup-go@v5
         with:
-          go-version-file: updater/launcher/go.mod
+          go-version-file: updater/go.mod
           cache: false
       - run: flutter pub get
       - run: flutter build windows --release --no-tree-shake-icons --dart-define=TB_CHANNEL=stable --dart-define=TB_SIGN_SECRET=${{ secrets.TB_CLIENT_SECRET }}
-      - name: Build update launcher
+      - name: Build Go updater
         shell: pwsh
-        working-directory: updater/launcher
+        working-directory: updater
         run: |
-          go build -ldflags "-s -w -H=windowsgui" -o "$PWD\..\..\build\windows\x64\runner\Release\zhongyu_update_launcher.exe" .
-          $exe = '..\..\build\windows\x64\runner\Release\zhongyu_update_launcher.exe'
-          if (-not (Test-Path $exe)) { throw 'zhongyu_update_launcher.exe 构建失败' }
-          Write-Host ("launcher  " + [math]::Round((Get-Item $exe).Length / 1MB, 2) + " MB")
+          go build -ldflags "-s -w -H=windowsgui" -o "$PWD\..\build\windows\x64\runner\Release\zhongyu_updater.exe" .
+          $exe = '..\build\windows\x64\runner\Release\zhongyu_updater.exe'
+          if (-not (Test-Path $exe)) { throw 'zhongyu_updater.exe 构建失败' }
+          Write-Host ("updater  " + [math]::Round((Get-Item $exe).Length / 1MB, 2) + " MB")
       - name: Install and verify Windows release bundle
         shell: pwsh
         run: |
@@ -367,67 +367,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # 把增量文件打成 Inno 安装包（-update.exe）：客户端直接静默安装，
-  # 文件替换、删除清单、卸载信息版本、重启全部由安装器负责。
-  delta-inno:
-    runs-on: windows-latest
-    needs:
-      - release
-      - delta
-    if: needs.delta.outputs.skip == '0'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-release
-          path: dist-new
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-delta-meta
-          path: meta
-      - name: Build incremental installer
-        shell: pwsh
-        run: |
-          $version = (Get-Content 'meta\version.txt' -Raw).Trim()
-          Write-Host "增量版本：$version"
-          $newzip = Get-ChildItem 'dist-new\zhongyu-toolbox-windows-v*.zip' |
-            Where-Object { $_.Name -notlike '*-update*' } | Select-Object -First 1
-          Expand-Archive -Path $newzip.FullName -DestinationPath 'build\new' -Force
-          New-Item -ItemType Directory -Force 'build\delta' | Out-Null
-
-          $count = 0
-          Get-Content 'meta\changed.txt' | ForEach-Object {
-            $rel = ($_ -replace '/', '\').Trim()
-            if (-not $rel) { return }
-            $src = Join-Path 'build\new' $rel
-            if (-not (Test-Path -LiteralPath $src)) { throw "缺少变更文件: $rel" }
-            $dest = Join-Path 'build\delta' $rel
-            New-Item -ItemType Directory -Force (Split-Path -LiteralPath $dest) | Out-Null
-            Copy-Item -LiteralPath $src -Destination $dest -Force
-            $count++
-          }
-          Copy-Item 'meta\removed.txt' 'build\delta\removed.txt' -Force
-          Write-Host "打包 $count 个变更文件"
-
-          choco install innosetup --yes --no-progress
-          $iscc = @(
-            "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
-            "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe",
-            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
-          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (-not $iscc) { throw 'ISCC.exe 未找到' }
-          & $iscc "/DMyAppVersion=$version" "/DDeltaDir=$PWD\build\delta" 'installer\update.iss'
-          if ($LASTEXITCODE -ne 0) { throw "ISCC 失败：$LASTEXITCODE" }
-          Get-ChildItem 'build\installer\*-update.exe' | Select-Object Name,Length
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-delta-exe
-          path: build/installer/*-update.exe
-          retention-days: 1
-          if-no-files-found: error
-
-  # 先把站点发出去：这一步的下载链接指向 GitHub Releases，版本页立刻可用。
   homepage-initial:
     runs-on: ubuntu-latest
     needs:
@@ -447,7 +386,6 @@ jobs:
     needs:
       - release
       - delta
-      - delta-inno
     permissions:
       contents: read
     outputs:

@@ -71,43 +71,6 @@ class UpdateService {
     }
   }
 
-  /// Windows：直接跑安装包（静默安装，UAC 由 setup.exe 自己弹）。
-  /// 显式传 /DIR 指向当前安装目录：安装包万一 32/64 位模式不一致，
-  /// 也不会把文件装到 Program Files (x86) 去。
-  static Future<void> applyWindowsInstaller(String setupPath) async {
-    if (!File(setupPath).existsSync()) {
-      throw TbApiException('update_missing', '安装包找不到：$setupPath');
-    }
-    final installDir = File(Platform.resolvedExecutable).parent.path;
-
-    // 优先用启动器：它负责画「正在更新中」大图，再静默跑安装包（Inno 自己做不到）
-    final launcher = File(
-      '$installDir${Platform.pathSeparator}zhongyu_update_launcher.exe',
-    );
-    if (launcher.existsSync()) {
-      await Process.start(
-        launcher.path,
-        <String>['-setup', setupPath, '-dir', installDir],
-        mode: ProcessStartMode.detached,
-      );
-      debugPrint('[update] 使用 zhongyu_update_launcher.exe 执行安装包');
-      return;
-    }
-
-    await Process.start(
-      setupPath,
-      <String>[
-        '/VERYSILENT',
-        '/SUPPRESSMSGBOXES',
-        '/NORESTART',
-        '/NOCANCEL',
-        '/CLOSEAPPLICATIONS',
-        '/DIR=$installDir',
-      ],
-      mode: ProcessStartMode.detached,
-    );
-  }
-
   /// Windows：记录「正在从 from 升到 to」，下次启动用来判断更新到底有没有生效。
   static Future<void> markPendingUpdate({
     required String from,
@@ -184,7 +147,31 @@ class UpdateService {
     final exePath = Platform.resolvedExecutable;
     final installDir = File(exePath).parent.path;
 
-    // 增量包是 zip：交给 PowerShell 脚本解压覆盖（Program Files 下脚本会自己提权）
+    // 首选自带的 Go 更新器：它自己画「正在更新中」窗口、自己提权、自己同步注册表
+    final updater = File(
+      '$installDir${Platform.pathSeparator}zhongyu_updater.exe',
+    );
+    if (updater.existsSync()) {
+      await Process.start(
+        updater.path,
+        <String>[
+          '-pid',
+          '$pid',
+          '-zip',
+          zipPath,
+          '-dir',
+          installDir,
+          '-exe',
+          'zhongyu_toolbox.exe',
+          if (version.isNotEmpty) ...<String>['-version', version],
+        ],
+        mode: ProcessStartMode.detached,
+      );
+      debugPrint('[update] 使用 zhongyu_updater.exe 更新');
+      return;
+    }
+
+    // 老安装包里没有 Go 更新器时，回落到 PowerShell 脚本（仅为兼容）
     await _applyWithPowerShell(zipPath, installDir, version);
   }
 
