@@ -52,20 +52,45 @@ func relaunchElevated() error {
 
 var procShellExecute = windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteW")
 
+// quoteArgs 按 Windows 命令行规则拼参数。
+// 路径以反斜杠结尾时（Program Files\），反斜杠必须成对写，否则会转义掉收尾引号，
+// 后面的参数会被吞进这个值里（表现为 -dir 收到一整串 "-exe ... -version ..."）。
 func quoteArgs(args []string) string {
 	out := make([]string, 0, len(args))
 	for _, a := range args {
-		if a == "" {
-			out = append(out, `""`)
-			continue
-		}
-		if strings.ContainsAny(a, " \t\"") {
-			out = append(out, `"`+strings.ReplaceAll(a, `"`, `\"`)+`"`)
-			continue
-		}
-		out = append(out, a)
+		out = append(out, quoteArg(a))
 	}
 	return strings.Join(out, " ")
+}
+
+func quoteArg(s string) string {
+	if s == "" {
+		return `""`
+	}
+	if !strings.ContainsAny(s, " \t") {
+		return s
+	}
+	var b strings.Builder
+	b.WriteByte('"')
+	backslashes := 0
+	for _, r := range s {
+		switch r {
+		case '\\':
+			backslashes++
+		case '"':
+			b.WriteString(strings.Repeat(`\`, backslashes*2+1))
+			b.WriteRune(r)
+			backslashes = 0
+		default:
+			b.WriteString(strings.Repeat(`\`, backslashes))
+			backslashes = 0
+			b.WriteRune(r)
+		}
+	}
+	// 收尾引号前的反斜杠要翻倍
+	b.WriteString(strings.Repeat(`\`, backslashes*2))
+	b.WriteByte('"')
+	return b.String()
 }
 
 func itoa(v int) string { return fmt.Sprintf("%d", v) }

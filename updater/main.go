@@ -153,6 +153,10 @@ func main() {
 	if *flagDir == "" {
 		*flagDir = installDirFromRegistry()
 	}
+	if *flagDir != "" {
+		// 去掉结尾的 \ 或 /，避免拼命令行时把引号转义掉
+		*flagDir = filepath.Clean(*flagDir)
+	}
 
 	if payload == nil && *flagZip == "" || *flagDir == "" {
 		status = "缺少更新信息"
