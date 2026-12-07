@@ -130,6 +130,7 @@ type bitmapInfoHeader struct {
 }
 
 var (
+	payload  []byte
 	iconSize = 128
 	iconBits []byte
 	hwndMain windows.Handle
@@ -141,17 +142,19 @@ func main() {
 	flag.Parse()
 	loadIcon()
 
-	// 双击运行时的兜底：自己找同目录的更新包、从注册表找安装目录
-	if *flagZip == "" {
+	// 优先用内嵌在自身末尾的更新包（单文件分发）；其次找同目录的 zip
+	if payload = embeddedPayload(); payload != nil {
+		debugf("使用内嵌更新包：%d 字节", len(payload))
+	} else if *flagZip == "" {
 		*flagZip = findUpdateZip()
 	}
 	if *flagDir == "" {
 		*flagDir = installDirFromRegistry()
 	}
 
-	if *flagZip == "" || *flagDir == "" {
+	if payload == nil && *flagZip == "" || *flagDir == "" {
 		status = "缺少更新信息"
-		hint = "请从 App 内点击「下载更新」，或把更新包和本程序放在同一目录"
+		hint = "请从 App 内点击「下载更新」"
 		showHelpAndExit()
 		return
 	}
@@ -259,7 +262,7 @@ func work() {
 
 	setStatus("正在更新中…", "请稍候，更新完成后会自动启动")
 
-	count, err := apply(*flagZip, *flagDir)
+	count, err := apply(*flagZip, payload, *flagDir)
 	if err != nil {
 		if isPermissionError(err) && !*flagElevated {
 			setStatus("需要管理员权限…", "正在请求授权，请在弹出的窗口里点「是」")
@@ -404,3 +407,12 @@ func loadIcon() {
 
 func sleepMS(ms int) { time.Sleep(time.Duration(ms) * time.Millisecond) }
 
+
+func debugf(format string, args ...any) {
+	if f, err := os.OpenFile(filepath.Join(os.TempDir(), "tb-update", "updater.log"),
+		os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
+		defer f.Close()
+		fmt.Fprintf(f, "[%s] %s\n", time.Now().Format("2006-01-02 15:04:05"),
+			fmt.Sprintf(format, args...))
+	}
+}

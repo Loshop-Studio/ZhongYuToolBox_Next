@@ -349,11 +349,31 @@ jobs:
           ls -lh "zhongyu-toolbox-windows-v${version}-update.zip"
           echo "skip=0" >> "$GITHUB_OUTPUT"
           echo "prev=${prev_version}" >> "$GITHUB_OUTPUT"
+      - name: Build self-contained update exe
+        if: steps.build.outputs.skip == '0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version: *\([0-9.]*\)+.*/\1/p' pubspec.yaml)
+          stub=$(ls dist-new/zhongyu_updater.exe)
+          node - "$stub" "zhongyu-toolbox-windows-v${version}-update.zip" "zhongyu-toolbox-windows-v${version}-update.exe" <<'NODE'
+          const fs = require('node:fs');
+          const [stubPath, zipPath, outPath] = process.argv.slice(2);
+          const stub = fs.readFileSync(stubPath);
+          const zip = fs.readFileSync(zipPath);
+          const footer = Buffer.alloc(16);
+          footer.write('TBUPDZIP', 0, 'ascii');
+          footer.writeUInt32LE(zip.length, 8);
+          fs.writeFileSync(outPath, Buffer.concat([stub, zip, footer]));
+          console.log('update.exe', (fs.statSync(outPath).size / 1024 / 1024).toFixed(1), 'MB');
+          NODE
       - uses: actions/upload-artifact@v4
         if: steps.build.outputs.skip == '0'
         with:
           name: windows-delta
-          path: zhongyu-toolbox-windows-v*-update.zip
+          path: |
+            zhongyu-toolbox-windows-v*-update.zip
+            zhongyu-toolbox-windows-v*-update.exe
           retention-days: 1
           if-no-files-found: error
       - uses: actions/upload-artifact@v4

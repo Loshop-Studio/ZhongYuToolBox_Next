@@ -71,6 +71,30 @@ class UpdateService {
     }
   }
 
+  /// Windows：运行自解压更新器（更新包嵌在 exe 末尾，不需要 -zip）
+  static Future<void> applyEmbeddedUpdater(
+    String exePath,
+    String version,
+  ) async {
+    if (!File(exePath).existsSync()) {
+      throw TbApiException('update_missing', '更新程序找不到：$exePath');
+    }
+    final installDir = File(Platform.resolvedExecutable).parent.path;
+    await Process.start(
+      exePath,
+      <String>[
+        '-pid',
+        '$pid',
+        '-dir',
+        installDir,
+        '-exe',
+        'zhongyu_toolbox.exe',
+        if (version.isNotEmpty) ...<String>['-version', version],
+      ],
+      mode: ProcessStartMode.detached,
+    );
+    debugPrint('[update] 使用自解压更新器 $exePath');
+  }
   /// Windows：记录「正在从 from 升到 to」，下次启动用来判断更新到底有没有生效。
   static Future<void> markPendingUpdate({
     required String from,

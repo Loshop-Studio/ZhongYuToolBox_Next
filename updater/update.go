@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -93,12 +94,26 @@ func probeWritable(dir string) error {
 }
 
 // apply 解压覆盖 + 删除清单，返回删除的条目数
-func apply(zipPath, destDir string) (int, error) {
-	r, err := zip.OpenReader(zipPath)
-	if err != nil {
-		return 0, fmt.Errorf("打开更新包失败: %w", err)
+func apply(zipPath string, payload []byte, destDir string) (int, error) {
+	var r *zip.Reader
+	var closer io.Closer
+	if payload != nil {
+		zr, err := zip.NewReader(bytes.NewReader(payload), int64(len(payload)))
+		if err != nil {
+			return 0, fmt.Errorf("读取内嵌更新包失败: %w", err)
+		}
+		r = zr
+	} else {
+		zr, err := zip.OpenReader(zipPath)
+		if err != nil {
+			return 0, fmt.Errorf("打开更新包失败: %w", err)
+		}
+		r = &zr.Reader
+		closer = zr
 	}
-	defer r.Close()
+	if closer != nil {
+		defer closer.Close()
+	}
 
 	var removed []string
 	destClean := filepath.Clean(destDir) + string(os.PathSeparator)
@@ -312,3 +327,41 @@ func installDirFromRegistry() string {
 }
 
 const flagExeName = "zhongyu_toolbox.exe"
+
+// 自解压格式：[stub exe][zip 数据][16 字节 footer]
+// footer: 0..8 = "TBUPDZIP"，8..12 = zip 长度（little-endian）
+const payloadMagic = "TBUPDZIP"
+const payloadFooter = 16
+
+// embeddedPayload 读自身末尾的内嵌更新包，没有则返回 nil
+func embeddedPayload() []byte {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	f, err := os.Open(exe)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || st.Size() <= payloadFooter {
+		return nil
+	}
+	footer := make([]byte, payloadFooter)
+	if _, err := f.ReadAt(footer, st.Size()-payloadFooter); err != nil {
+		return nil
+	}
+	if string(footer[:8]) != payloadMagic {
+		return nil
+	}
+	size := int64(uint32(footer[8]) | uint32(footer[9])<<8 | uint32(footer[10])<<16 | uint32(footer[11])<<24)
+	if size <= 0 || size > st.Size()-payloadFooter {
+		return nil
+	}
+	data := make([]byte, size)
+	if _, err := f.ReadAt(data, st.Size()-payloadFooter-size); err != nil {
+		return nil
+	}
+	return data
+}

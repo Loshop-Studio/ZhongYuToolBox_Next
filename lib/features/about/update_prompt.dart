@@ -64,12 +64,16 @@ class UpdatePrompt {
       return;
     }
     // Windows 更新优先级：
-    // 只走 zip + 自带的 Go 更新器（zhongyu_updater.exe）：不再依赖 Inno / PowerShell。
-    // update（增量 zip）优先；没有就退回 portable（全量 zip，同样能解压覆盖）。
+    // 只走 Go 更新器，不再依赖 Inno / PowerShell。
+    // 1) update_exe：自解压单文件（更新器本体，增量包嵌在末尾）
+    // 2) update：增量 zip（交给安装目录里的 zhongyu_updater.exe）
+    // 3) portable：全量 zip（同样能解压覆盖）
     final TbUpdateAsset? asset = Platform.isWindows
-        ? (result.assets['update']?.url.isNotEmpty == true
-            ? result.assets['update']
-            : result.assets['portable'])
+        ? (result.assets['update_exe']?.url.isNotEmpty == true
+            ? result.assets['update_exe']
+            : (result.assets['update']?.url.isNotEmpty == true
+                ? result.assets['update']
+                : result.assets['portable']))
         : result.preferredAsset;
     if (asset == null || asset.url.isEmpty) {
       await openDownloadPage();
@@ -130,10 +134,18 @@ class UpdatePrompt {
           to: result.latest.version,
         );
         // 「正在更新中」由 Go 更新器自己画（无边框大图窗口），这里不再叠 Flutter 弹层
-        await UpdateService.applyWindowsUpdate(
-          downloadedPath,
-          version: result.latest.version,
-        );
+        if (downloadedPath.toLowerCase().endsWith('.exe')) {
+          // 自解压单文件：更新器本体，增量包已嵌在文件末尾
+          await UpdateService.applyEmbeddedUpdater(
+            downloadedPath,
+            result.latest.version,
+          );
+        } else {
+          await UpdateService.applyWindowsUpdate(
+            downloadedPath,
+            version: result.latest.version,
+          );
+        }
         await Future<void>.delayed(const Duration(seconds: 1));
         // 用原生通道退出：它会先等 Dart 侧收尾，再由原生 TerminateProcess 硬退出，
         // 不会卡在窗口析构里（那样更新器会一直等不到进程结束 → 看起来就是卡死）。
