@@ -17,6 +17,8 @@ import (
 	"fmt"
 	"image/png"
 	"os"
+	"os/exec"
+	"strings"
 	"path/filepath"
 	"syscall"
 	"time"
@@ -242,11 +244,19 @@ func closeWindow() {
 
 // work 真正的更新流程
 func work() {
-	waitForExit(*flagPID)
+	if *flagPID > 0 {
+		debugf("等待主进程退出：pid=%d", *flagPID)
+		waitForExit(*flagPID)
+	} else {
+		// 手动双击：没有 pid，自己把正在运行的 App 关掉，否则文件被占用
+		stopRunningApp()
+	}
 	sleepMS(600)
+	debugf("探测目录可写：%s", *flagDir)
 
 	if err := probeWritable(*flagDir); err != nil {
 		if *flagElevated || !isPermissionError(err) {
+			debugf("目录不可写（已提权=%v）：%v", *flagElevated, err)
 			fail("安装目录不可写：" + err.Error())
 			return
 		}
@@ -261,9 +271,11 @@ func work() {
 	}
 
 	setStatus("正在更新中…", "请稍候，更新完成后会自动启动")
+	debugf("开始解压：zip=%s payload=%d", *flagZip, len(payload))
 
 	count, err := apply(*flagZip, payload, *flagDir)
 	if err != nil {
+		debugf("解压失败：%v", err)
 		if isPermissionError(err) && !*flagElevated {
 			setStatus("需要管理员权限…", "正在请求授权，请在弹出的窗口里点「是」")
 			if e := relaunchElevated(); e != nil {
@@ -297,6 +309,7 @@ func work() {
 }
 
 func fail(text string) {
+	debugf("失败：%s", text)
 	setStatus("更新没有完成", text)
 	sleepMS(6000)
 	closeWindow()
@@ -415,4 +428,29 @@ func debugf(format string, args ...any) {
 		fmt.Fprintf(f, "[%s] %s\n", time.Now().Format("2006-01-02 15:04:05"),
 			fmt.Sprintf(format, args...))
 	}
+}
+
+// stopRunningApp 关掉正在运行的客户端（手动双击更新时用）
+func stopRunningApp() {
+	if isProcessRunning(flagExeName) {
+		debugf("检测到客户端在运行，尝试关闭")
+		_ = exec.Command("taskkill", "/IM", flagExeName).Run()
+		for i := 0; i < 20; i++ {
+			if !isProcessRunning(flagExeName) {
+				return
+			}
+			sleepMS(300)
+		}
+		debugf("客户端没有正常退出，强制结束")
+		_ = exec.Command("taskkill", "/F", "/IM", flagExeName).Run()
+		sleepMS(500)
+	}
+}
+
+func isProcessRunning(name string) bool {
+	out, err := exec.Command("tasklist", "/FI", "IMAGENAME eq "+name, "/NH").Output()
+	if err != nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(string(out)), strings.ToLower(name))
 }
