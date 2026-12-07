@@ -24,6 +24,9 @@
 #ifndef DeltaDir
   #define DeltaDir "..\build\delta"
 #endif
+#ifndef IconFile
+  #define IconFile "assets\update-icon.bmp"
+#endif
 ; 仅供本地测试用：ISCC /DPriv=lowest 可以免 UAC
 #ifndef Priv
   #define Priv "admin"
@@ -43,6 +46,9 @@ DisableDirPage=yes
 DisableWelcomePage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
+DisableFinishedPage=yes
+DisableStartupPrompt=yes
+ShowLanguageDialog=no
 UsePreviousAppDir=yes
 Uninstallable=yes
 OutputDir=..\build\installer
@@ -64,11 +70,32 @@ Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.i
 Source: "{#DeltaDir}\*"; DestDir: "{app}"; Excludes: "removed.txt"; \
     Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#DeltaDir}\removed.txt"; Flags: dontcopy skipifsourcedoesntexist
+; 自绘更新窗口用的图标（不进安装目录）
+Source: "{#IconFile}"; Flags: dontcopy
 
 [Run]
 Filename: "{app}\{#MyAppExe}"; Flags: nowait postinstall
 
 [Code]
+// 双击运行时不显示任何向导：直接以静默方式重新拉起自己，
+// 由客户端（App 内更新）或这里的静默副本完成安装，全程无需点击。
+function InitializeSetup(): Boolean;
+var
+  Params: String;
+  ResultCode: Integer;
+  TargetDir: String;
+begin
+  Result := True;
+  if WizardSilent() then
+    Exit;
+  TargetDir := ExpandConstant('{param:DIR|}');
+  Params := '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS';
+  if TargetDir <> '' then
+    Params := Params + ' /DIR="' + TargetDir + '"';
+  if Exec(ExpandConstant('{srcexe}'), Params, '', SW_SHOWNORMAL, ewNoWait, ResultCode) then
+    Result := False;
+end;
+
 procedure DeleteRemovedFiles();
 var
   Lines: TArrayOfString;

@@ -158,6 +158,9 @@ class UpdatePrompt {
           from: AppConfig.effectiveVersion,
           to: result.latest.version,
         );
+        // 安装包本身是静默的（不弹任何向导/按钮），所以「正在更新中」这块由 App 画
+        if (context.mounted) _showUpdatingOverlay(context);
+        await Future<void>.delayed(const Duration(milliseconds: 700));
         if (runInstaller) {
           await UpdateService.applyWindowsInstaller(downloadedPath);
         } else {
@@ -166,6 +169,7 @@ class UpdatePrompt {
             version: result.latest.version,
           );
         }
+        await Future<void>.delayed(const Duration(seconds: 2));
         // 用原生通道退出：它会先等 Dart 侧收尾，再由原生 TerminateProcess 硬退出，
         // 不会卡在窗口析构里（那样更新器会一直等不到进程结束 → 看起来就是卡死）。
         await UpdateService.requestWindowsExit();
@@ -232,5 +236,60 @@ class UpdatePrompt {
     if (uri != null && await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
+  }
+
+  /// Windows 更新时铺一层「正在更新中」，代替安装包自己的向导界面
+  static void _showUpdatingOverlay(BuildContext context) {
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        useRootNavigator: true,
+        builder: (_) => const _UpdatingDialog(),
+      ),
+    );
+  }
+}
+
+/// 更新过程中全屏展示的画面：大图标 + 「中育Toolbox / 正在更新中…」
+class _UpdatingDialog extends StatelessWidget {
+  const _UpdatingDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return PopScope(
+      canPop: false,
+      child: Dialog(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 56, vertical: 36),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Image.asset('assets/icon/icon.png', width: 112, height: 112),
+              const SizedBox(height: 22),
+              Text(
+                '中育Toolbox',
+                style: TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurface,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                '正在更新中…',
+                style: TextStyle(fontSize: 16, color: scheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '请稍候，更新完成后会自动启动',
+                style: TextStyle(fontSize: 12, color: scheme.outline),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
