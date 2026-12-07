@@ -55,6 +55,10 @@ CloseApplications=yes
 RestartApplications=no
 WizardStyle=modern
 
+[Languages]
+; 用户自己双击运行更新包时，向导用中文
+Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+
 [Files]
 ; 变更/新增的文件（removed.txt 单独走 dontcopy，不落到安装目录）
 Source: "{#DeltaDir}\*"; DestDir: "{app}"; Excludes: "removed.txt"; \
