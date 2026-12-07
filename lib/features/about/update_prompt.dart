@@ -79,13 +79,17 @@ class UpdatePrompt {
       } else if (updateZip != null && updateZip.url.isNotEmpty) {
         asset = updateZip;
       } else {
-        // 没有增量包时：装在 Program Files 的走 setup.exe（自带提权/注册表/重启），
-        // 便携版（用户目录）继续用全量 zip 覆盖，避免被另装一份到 Program Files。
-        final installDir = File(Platform.resolvedExecutable).parent.path;
-        final inProgramFiles = installDir
-            .toLowerCase()
-            .contains('program files');
-        if (inProgramFiles && installer != null && installer.url.isNotEmpty) {
+        // 没有增量包时：安装版走 setup.exe（自带提权/注册表/重启），
+        // 便携版继续用全量 zip 原地覆盖——避免把便携版另装一份到系统目录。
+        // 判断依据是安装目录里有没有 Inno 的 unins000.exe，
+        // 这样用户自定义安装路径（D:\Apps\…）也能正确识别，不依赖 Program Files 字面量。
+        final installDir = Directory(
+          File(Platform.resolvedExecutable).parent.path,
+        );
+        final isInnoInstall = File(
+          '${installDir.path}${Platform.pathSeparator}unins000.exe',
+        ).existsSync();
+        if (isInnoInstall && installer != null && installer.url.isNotEmpty) {
           asset = installer;
           runInstaller = true;
         } else {
