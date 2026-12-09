@@ -73,6 +73,8 @@ jobs:
         shell: pwsh
         run: |
           $version = (Select-String -Path pubspec.yaml -Pattern '^version:\s*(\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value.Split('+')[0] })
+          # 更新器也作为独立产物上传：delta 任务要把它和增量包拼成自解压单文件
+          Copy-Item 'build/windows/x64/runner/Release/zhongyu_updater.exe' 'zhongyu_updater.exe' -Force
           Compress-Archive -Path 'build/windows/x64/runner/Release/*' -DestinationPath "zhongyu-toolbox-windows-v$version.zip"
           choco install innosetup --yes --no-progress
           New-Item -ItemType Directory -Force -Path 'build/installer' | Out-Null
@@ -95,6 +97,7 @@ jobs:
           path: |
             zhongyu-toolbox-windows-v*.zip
             zhongyu-toolbox-windows-v*-setup.exe
+            zhongyu_updater.exe
           retention-days: 1
           if-no-files-found: error
 
@@ -421,7 +424,7 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Drop delta meta files
-        run: rm -f dist/changed.txt dist/removed.txt dist/version.txt
+        run: rm -f dist/changed.txt dist/removed.txt dist/version.txt dist/zhongyu_updater.exe
       - name: Read version
         id: meta
         run: |
