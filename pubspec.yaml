@@ -81,6 +81,7 @@ flutter:
     - assets/updater/update.ps1
     - assets/blackbroad.zip
     - assets/splash/splash.png
+    - assets/legal/client_agreement.txt
     - assets/fonts/board/Inter-OFL.txt
     - assets/fonts/board/NotoSansSC-OFL.txt
     - assets/pptx/vue.global.prod.js

@@ -9,6 +9,7 @@ import '../../core/storage/session_manager.dart';
 import '../../data/api/tb_api.dart';
 import '../../features/about/changelog.dart';
 import '../../features/about/update_prompt.dart';
+import '../../features/oobe/oobe_agreement.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/md3e_shapes.dart';
 import '../../shared/widgets/md3e_surfaces.dart';
@@ -167,6 +168,7 @@ class _AboutPageState extends State<AboutPage> {
         onCheckUpdate: _checkUpdate,
         onFeedback: () => context.push('/feedback'),
         onOpenUrl: _openUrl,
+        onShowAgreement: () => context.push(AgreementPage.route),
       ),
     );
   }
@@ -185,6 +187,7 @@ class AboutContent extends StatelessWidget {
     required this.onCheckUpdate,
     required this.onFeedback,
     required this.onOpenUrl,
+    this.onShowAgreement,
   });
 
   final String usageText;
@@ -196,6 +199,9 @@ class AboutContent extends StatelessWidget {
   final VoidCallback onCheckUpdate;
   final VoidCallback onFeedback;
   final ValueChanged<String> onOpenUrl;
+
+  /// 打开 App 内《用户协议》；为空时不显示该条目（测试里只关心其它分组）。
+  final VoidCallback? onShowAgreement;
 
   @override
   Widget build(BuildContext context) {
@@ -296,6 +302,19 @@ class AboutContent extends StatelessWidget {
                 ),
               ],
             ),
+            if (onShowAgreement != null)
+              Md3eSection(
+                title: '协议',
+                children: [
+                  Md3eTile(
+                    icon: Icons.description_outlined,
+                    title: '用户协议',
+                    subtitle: '《中育Toolbox 客户端安装协议》· 与安装包一致',
+                    showChevron: true,
+                    onTap: onShowAgreement,
+                  ),
+                ],
+              ),
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(

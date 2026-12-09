@@ -718,11 +718,10 @@ class _NoteRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final desktop = context.isDesktopLayout;
     return GestureDetector(
-      onSecondaryTapDown: desktop
-          ? (details) => onMore(details.globalPosition)
-          : null,
+      // 长按和右键同时保留：平板横屏宽度会超过桌面断点，但同样没有右键，
+      // 所以不能按 isDesktopLayout 关掉长按（那样长按会完全没有反应）。
+      onSecondaryTapDown: (details) => onMore(details.globalPosition),
       child: ListTile(
         selected: selected,
         leading: Icon(
@@ -738,7 +737,7 @@ class _NoteRow extends StatelessWidget {
         ),
         trailing: note.isFolder ? const Icon(Icons.chevron_right) : null,
         onTap: onTap,
-        onLongPress: desktop ? null : () => onMore(null),
+        onLongPress: () => onMore(null),
       ),
     );
   }

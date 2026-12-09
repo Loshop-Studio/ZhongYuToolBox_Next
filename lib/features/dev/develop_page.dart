@@ -1,12 +1,14 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/config/app_config.dart';
 import '../../core/network/api_exception.dart';
 import '../../data/api/oss_api.dart';
 import '../../shared/widgets/common.dart';
 import '../../shared/widgets/tb_progress.dart';
+import '../oobe/oobe_store.dart';
 import 'cloud_note_api_decrypt_card.dart';
 
 /// 开发工具：OSS 上传测试（复刻 DevelopView）+ 云笔记 API 解密
@@ -21,6 +23,14 @@ class _DevelopPageState extends State<DevelopPage> {
   String _prefix = 'manage_v2';
   bool _uploading = false;
   String? _lastUrl;
+
+  /// 清掉 OOBE 状态并立刻重新走一遍（调试引导用）。
+  Future<void> _resetOobe() async {
+    await OobeStore.instance.reset();
+    if (!mounted) return;
+    showToast(context, '已重置新手引导');
+    context.go(OobeStore.instance.needsOobe ? '/oobe' : '/home');
+  }
 
   Future<void> _upload() async {
     if (_uploading) return;
@@ -64,6 +74,39 @@ class _DevelopPageState extends State<DevelopPage> {
           child: ListView(
             padding: const EdgeInsets.all(12),
             children: [
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.tips_and_updates_outlined,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('新手引导（OOBE）'),
+                            SizedBox(height: 2),
+                            Text(
+                              '重置同意状态与完成标记，立刻重新走一遍 6 步引导',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.tonal(
+                        onPressed: _resetOobe,
+                        child: const Text('重置'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(14),

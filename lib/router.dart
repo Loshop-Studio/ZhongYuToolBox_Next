@@ -22,6 +22,9 @@ import 'features/home/screenshot_assistant/screenshot_assistant_page.dart';
 import 'features/linspirer/linspirer_page.dart';
 import 'features/mcp/mcp_page.dart';
 import 'features/net_read/net_read_page.dart';
+import 'features/oobe/oobe_agreement.dart';
+import 'features/oobe/oobe_page.dart';
+import 'features/oobe/oobe_store.dart';
 import 'features/qa/qa_detail_page.dart';
 import 'features/qa/qa_image_search_page.dart';
 import 'features/qa/qa_page.dart';
@@ -64,15 +67,50 @@ final GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
 
 int _intParam(String? value) => int.tryParse(value ?? '') ?? 0;
 
+/// 引导门禁：没走完 OOBE 时，任何页面都送回 `/oobe`。
+///
+/// 两个例外：
+/// - `/oobe` 本身（含 `/oobe/agreement`），否则会无限重定向；
+/// - `/add-account`，第 4 步要跳出去添加账号。
+///
+/// 抽成纯函数方便单测，不依赖全局状态。
+String? resolveOobeRedirect({
+  required String path,
+  required bool needsOobe,
+}) {
+  if (!needsOobe) return null;
+  if (path == OobePage.route || path.startsWith('${OobePage.route}/')) {
+    return null;
+  }
+  if (path == '/add-account' || path.startsWith('/add-account/')) return null;
+  return OobePage.route;
+}
+
 final GoRouter appRouter = GoRouter(
   navigatorKey: rootNavigatorKey,
   initialLocation: '/home',
-  refreshListenable: SessionManager.instance,
+  refreshListenable: Listenable.merge([
+    SessionManager.instance,
+    OobeStore.instance,
+  ]),
   redirect: (context, state) {
     final loggedIn = SessionManager.instance.isLoggedIn;
     final path = state.matchedLocation;
+
+    // 1) 先把首次引导走完（协议优先于登录）。
+    final oobeRedirect = resolveOobeRedirect(
+      path: path,
+      needsOobe: OobeStore.instance.needsOobe,
+    );
+    if (oobeRedirect != null) return oobeRedirect;
+
+    // 2) 再看登录态。
     // 登录页同时是「切换账号」入口，登录态下也要能进入
-    final isAuthRoute = path == '/login' || path.startsWith('/add-account');
+    final isAuthRoute =
+        path == '/login' ||
+        path.startsWith('/add-account') ||
+        path == OobePage.route ||
+        path.startsWith('${OobePage.route}/');
     // 登录页有「设置」入口；代理配错导致登录不上时，也要能进去改回来。
     final isSettingsRoute =
         path == '/settings' || path.startsWith('/settings/');
@@ -82,6 +120,16 @@ final GoRouter appRouter = GoRouter(
   routes: [
     GoRoute(path: '/', redirect: (_, __) => '/home'),
     GoRoute(path: '/login', builder: (_, __) => const LoginPage()),
+    GoRoute(
+      path: OobePage.route,
+      builder: (_, state) => OobePage(
+        replay: state.uri.queryParameters['replay'] == '1',
+      ),
+    ),
+    GoRoute(
+      path: AgreementPage.route,
+      builder: (_, __) => const AgreementPage(),
+    ),
     GoRoute(
       path: '/add-account',
       builder: (_, __) => const AddAccountSchoolPage(),

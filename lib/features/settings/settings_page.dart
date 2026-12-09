@@ -17,6 +17,9 @@ import '../../shared/widgets/md3e_surfaces.dart';
 import '../../shared/widgets/user_avatar.dart';
 import '../qa/board/board_studio_flag.dart';
 import '../qa/board/video/video_tools.dart';
+import '../search/global_search_prefs.dart';
+import '../oobe/oobe_agreement.dart';
+import '../oobe/oobe_page.dart';
 
 /// 设置页：账号、外观、通用、关于四组。
 ///
@@ -159,6 +162,88 @@ class _SettingsPageState extends State<SettingsPage> {
     if (mounted) setState(() {});
   }
 
+  /// 选移动端打开全局搜索的手势。
+  ///
+  /// 三指下拉在不少安卓定制系统上是截屏手势，所以默认是双指下拉；
+  /// 这里允许用户换成三指（明知会触发截屏）或直接关掉。
+  Future<void> _chooseSearchGesture() async {
+    final prefs = GlobalSearchPrefs.instance;
+    final selected = await showDialog<MobileSearchGesture>(
+      context: context,
+      builder: (dialogContext) {
+        final theme = Theme.of(dialogContext);
+        final scheme = theme.colorScheme;
+        return AlertDialog(
+          title: const Text('移动端打开全局搜索'),
+          contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final gesture in MobileSearchGesture.values)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => Navigator.pop(dialogContext, gesture),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            gesture == prefs.mobileGesture
+                                ? Icons.radio_button_checked
+                                : Icons.radio_button_unchecked,
+                            size: 20,
+                            color: gesture == prefs.mobileGesture
+                                ? scheme.primary
+                                : scheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  gesture.label,
+                                  style: theme.textTheme.bodyLarge,
+                                ),
+                                if (gesture.hint.isNotEmpty) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    gesture.hint,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('取消'),
+            ),
+          ],
+        );
+      },
+    );
+    if (selected == null) return;
+    await prefs.setMobileGesture(selected);
+    if (mounted) setState(() {});
+  }
+
   /// 显示与个性化只留一个入口，具体选项（主题 / 主题色）在那页里。
   Widget _buildPersonalizationEntry() {
     return Md3eSection(
@@ -237,6 +322,19 @@ class _SettingsPageState extends State<SettingsPage> {
                     },
                   ),
                   ListenableBuilder(
+                    listenable: GlobalSearchPrefs.instance,
+                    builder: (context, _) {
+                      final gesture = GlobalSearchPrefs.instance.mobileGesture;
+                      return Md3eTile(
+                        icon: Icons.touch_app_outlined,
+                        title: '全局搜索手势',
+                        subtitle: '移动端：${gesture.label} · 桌面端 Ctrl+F',
+                        showChevron: true,
+                        onTap: _chooseSearchGesture,
+                      );
+                    },
+                  ),
+                  ListenableBuilder(
                     listenable: ProxySettings.instance,
                     builder: (context, _) => Md3eTile(
                       icon: Icons.lan_outlined,
@@ -299,6 +397,21 @@ class _SettingsPageState extends State<SettingsPage> {
                     subtitle: '提交问题与截图 · QQ 群 ${AppConfig.supportQqGroup}',
                     showChevron: true,
                     onTap: () => context.push('/feedback'),
+                  ),
+                  Md3eTile(
+                    icon: Icons.description_outlined,
+                    title: '用户协议',
+                    subtitle: '与安装包一致的《中育Toolbox 客户端安装协议》',
+                    showChevron: true,
+                    onTap: () => context.push(AgreementPage.route),
+                  ),
+                  Md3eTile(
+                    icon: Icons.tips_and_updates_outlined,
+                    title: '重新查看新手引导',
+                    subtitle: '重看首次启动的 6 步引导（不会清掉已有设置）',
+                    showChevron: true,
+                    onTap: () =>
+                        context.push('${OobePage.route}?replay=1'),
                   ),
                   FutureBuilder<String>(
                     future: LocalStore.instance.dataDirectoryPath(),

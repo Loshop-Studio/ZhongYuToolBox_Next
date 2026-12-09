@@ -25,6 +25,7 @@ import 'qa_detail_page.dart';
 import 'qa_filter_panels.dart';
 import 'qa_filter_state.dart';
 import 'qa_keyword_search.dart';
+import 'qa_navigation.dart';
 import 'qa_session_card.dart';
 import 'qa_unread_store.dart';
 import 'quora_board_upload.dart';
@@ -73,15 +74,32 @@ class _QaPageState extends State<QaPage> {
   void initState() {
     super.initState();
     _controller.addListener(_onScroll);
+    QaCatalogRequest.instance.addListener(_onCatalogRequested);
     _bootstrap();
   }
 
   @override
   void dispose() {
     _controller.removeListener(_onScroll);
+    QaCatalogRequest.instance.removeListener(_onCatalogRequested);
     _controller.dispose();
     _searchController.dispose();
     super.dispose();
+  }
+
+  /// 全局搜索里点「随身答分类」时，切到对应分类。
+  void _onCatalogRequested() {
+    final requested = QaCatalogRequest.instance.value;
+    if (requested == null) return;
+    // 先消费掉（ValueNotifier 同步通知，置空会再进一次本方法并直接返回）。
+    QaCatalogRequest.instance.value = null;
+    if (!mounted) return;
+    if (_catalogs.any((catalog) => catalog.numericId == requested)) {
+      _selectCatalog(requested);
+      return;
+    }
+    setState(() => _catalogId = requested);
+    _reload();
   }
 
   void _onScroll() {
@@ -92,6 +110,8 @@ class _QaPageState extends State<QaPage> {
   }
 
   Future<void> _bootstrap() async {
+    // 页面还没建好时收到的「切换分类」请求，在这里消费（正常情况是上面监听器处理）。
+    final requestedCatalog = QaCatalogRequest.consume();
     setState(() {
       _loading = true;
       _error = null;
@@ -103,7 +123,12 @@ class _QaPageState extends State<QaPage> {
         _catalogs = catalogs;
         // 官方 TabBar 必须有一个选中项；系统分类（sort == 0）排在最前，
         // 因此默认落在「讨论中」（id 0）。
-        if (_catalogId == 0 && catalogs.isNotEmpty) {
+        if (requestedCatalog != null &&
+            catalogs.any(
+              (catalog) => catalog.numericId == requestedCatalog,
+            )) {
+          _catalogId = requestedCatalog;
+        } else if (_catalogId == 0 && catalogs.isNotEmpty) {
           _catalogId = catalogs.first.numericId;
         }
       });

@@ -234,7 +234,8 @@ class GalleryTabState extends State<GalleryTab>
 
   Future<void> _chooseUploadSource() async {
     // 桌面端和其它桌面界面一致：直接打开文件选择，不弹移动端底部抽屉。
-    if (context.isDesktopLayout) {
+    // 平板横屏虽然也超过桌面断点，但它是触摸设备（还有相机），仍走移动端抽屉。
+    if (!context.isTouchPlatform && context.isDesktopLayout) {
       await _upload();
       return;
     }
@@ -512,16 +513,15 @@ class _GalleryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final desktop = context.isDesktopLayout;
     return GestureDetector(
-      onSecondaryTapDown: desktop
-          ? (details) => onMore(details.globalPosition)
-          : null,
+      // 长按和右键同时保留：平板横屏宽度会超过桌面断点，但同样没有右键，
+      // 所以不能按 isDesktopLayout 关掉长按（那样长按会完全没有反应）。
+      onSecondaryTapDown: (details) => onMore(details.globalPosition),
       child: Card(
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          onLongPress: desktop ? null : () => onMore(null),
+          onLongPress: () => onMore(null),
           child: GridTile(
             footer: GridTileBar(
               title: Text(

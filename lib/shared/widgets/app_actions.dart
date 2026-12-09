@@ -22,8 +22,9 @@ class AppAction {
 }
 
 /// 操作菜单：
-/// - 移动端：底部抽屉（带拖拽手柄）
-/// - 桌面端：MD3 菜单，在 [anchor] 附近弹出（空间不足会自动向上展开）
+/// - 触摸设备（手机 / 平板）：底部抽屉，带拖拽手柄；宽度超桌面断点也不变，
+///   平板横屏依然是触屏，浮层菜单会飘在屏幕中间。
+/// - 桌面设备：MD3 菜单，在 [anchor] 附近弹出（空间不足会自动向上展开）
 ///
 /// [anchor] 是全局坐标（按钮中心或鼠标右键位置）；为空时落在屏幕中间。
 Future<String?> showAppActions(
@@ -32,10 +33,10 @@ Future<String?> showAppActions(
   required List<AppAction> actions,
   Offset? anchor,
 }) {
-  if (context.isDesktopLayout) {
-    return _showMenu(context, title, actions, anchor);
+  if (context.isTouchPlatform || !context.isDesktopLayout) {
+    return _showSheet(context, title, actions);
   }
-  return _showSheet(context, title, actions);
+  return _showMenu(context, title, actions, anchor);
 }
 
 Future<String?> _showMenu(

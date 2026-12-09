@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../core/responsive/breakpoints.dart';
 import '../../core/storage/session_manager.dart';
 import '../../core/util/formatters.dart';
 import '../../data/models/account.dart';
@@ -32,14 +31,13 @@ class AccountTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = account.displayName;
-    final desktop = context.isDesktopLayout;
     final lastLogin = account.lastLoginAt == null
         ? '尚未登录'
         : '上次登录：${formatDateTime(account.lastLoginAt!.toIso8601String())}';
     return GestureDetector(
-      onSecondaryTapDown: desktop
-          ? (details) => onMore(details.globalPosition)
-          : null,
+      // 长按（触摸）和右键（鼠标）都保留：平板横屏宽度会超过桌面断点，
+      // 但输入依旧只有触摸，不能按 isDesktopLayout 关掉长按。
+      onSecondaryTapDown: (details) => onMore(details.globalPosition),
       child: Card(
         child: ListTile(
           isThreeLine: true,

@@ -20,9 +20,11 @@ import 'features/about/force_update_page.dart';
 import 'features/about/update_prompt.dart';
 import 'features/about/update_service.dart';
 import 'features/auth/block_page.dart';
+import 'features/oobe/oobe_store.dart';
 import 'features/resources/cloud_note_text_font.dart';
 import 'features/search/global_search_host.dart';
 import 'features/search/global_search_index.dart';
+import 'features/search/global_search_prefs.dart';
 import 'router.dart';
 import 'core/plugins/runtime/plugin_injection_host.dart';
 
@@ -140,7 +142,10 @@ class _ZhongYuAppState extends State<ZhongYuApp> with WidgetsBindingObserver {
     // 代理配置要早于任何接口请求读取，登录页 / 首页请求才会走代理。
     await ProxySettings.instance.init();
     await ThemePrefs.instance.init();
+    // 首次启动的新手引导状态：门禁（redirect）要用它，必须在首帧前读好。
+    await OobeStore.instance.init();
     await WebViewPrefs.instance.init();
+    await GlobalSearchPrefs.instance.init();
     await PluginManager.instance.init();
 
     // MCP 工具里的页面跳转统一走 go_router。
