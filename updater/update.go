@@ -149,10 +149,16 @@ func apply(zipPath string, payload []byte, destDir string) (int, error) {
 		if strings.EqualFold(filepath.Base(name), "manifest.json") {
 			if data, err := readEntry(f); err == nil {
 				var m struct {
+					From    string   `json:"from"`
+					To      string   `json:"to"`
 					Removed []string `json:"removed"`
 				}
 				if json.Unmarshal(data, &m) == nil {
 					removed = m.Removed
+					// 手动双击（没带 -version）时用包里记录的目标版本
+					if m.To != "" {
+						manifestVersion = m.To
+					}
 				}
 			}
 			continue
@@ -390,3 +396,6 @@ func embeddedPayload() []byte {
 	}
 	return data
 }
+// manifestVersion 更新包 manifest.json 里的目标版本
+var manifestVersion string
+

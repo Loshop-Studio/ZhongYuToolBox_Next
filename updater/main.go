@@ -292,7 +292,13 @@ func work() {
 		return
 	}
 
-	updateUninstallEntry(*flagDir, *flagVersion)
+	// 优先用命令行给的版本，没有就用更新包 manifest 里记录的 to
+	syncVersion := *flagVersion
+	if syncVersion == "" {
+		syncVersion = manifestVersion
+	}
+	debugf("同步卸载信息版本：%q（flag=%q manifest=%q）", syncVersion, *flagVersion, manifestVersion)
+	updateUninstallEntry(*flagDir, syncVersion)
 
 	exePath := filepath.Join(*flagDir, *flagExe)
 	if _, err := os.Stat(exePath); err == nil {
