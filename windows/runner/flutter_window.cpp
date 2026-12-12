@@ -4,6 +4,8 @@
 #include <flutter/standard_method_codec.h>
 
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <optional>
 #include <thread>
 #include <variant>
@@ -86,6 +88,10 @@ bool FlutterWindow::OnCreate() {
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
+    if (std::getenv("ZYTB_WIN7_SMOKE")) {
+      std::fputs("Next first frame rendered\n", stderr);
+      std::fflush(stderr);
+    }
   });
 
   // Flutter can complete the first frame before the "show window" callback is

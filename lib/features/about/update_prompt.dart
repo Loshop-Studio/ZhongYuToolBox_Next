@@ -14,7 +14,9 @@ class UpdatePrompt {
   UpdatePrompt._();
 
   /// 本平台能否就地更新（否则跳官网）
-  static bool get canSelfUpdate => Platform.isWindows || Platform.isAndroid;
+  static bool get canSelfUpdate =>
+      !const bool.fromEnvironment('WIN7_BUILD') &&
+      (Platform.isWindows || Platform.isAndroid);
 
   /// 普通更新弹窗：下载更新 / 暂不
   static Future<void> show(BuildContext context, TbUpdateResult result) async {

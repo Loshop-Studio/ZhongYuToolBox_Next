@@ -75,7 +75,17 @@ class _ArticleWebViewState extends State<ArticleWebView> {
   @override
   Widget build(BuildContext context) {
     final webViewError = AppWebViewEnvironment.initializationError;
-    if (webViewError != null) return ErrorView(message: webViewError);
+    if (webViewError != null) {
+      if (const bool.fromEnvironment('WIN7_BUILD')) {
+        return Center(
+          child: OutlinedButton(
+            onPressed: () => openArticleInBrowser(context, widget.pageId),
+            child: const Text('在系统浏览器打开文章'),
+          ),
+        );
+      }
+      return ErrorView(message: webViewError);
+    }
     return Stack(
       children: [
         Positioned.fill(child: _buildWebView()),
