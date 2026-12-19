@@ -299,7 +299,9 @@ jobs:
           test -n "$newzip"
 
           prev_tag=""
-          for t in $(gh release list --exclude-drafts --limit 30 --json tagName --jq '.[].tagName'); do
+          # 只和上一个 stable 做差；Win7 预览版是 pre-release，资产名也不是
+          # zhongyu-toolbox-windows-v*.zip，选到它会让下面的下载/差分直接失败。
+          for t in $(gh release list --exclude-drafts --exclude-pre-releases --limit 30 --json tagName --jq '.[].tagName'); do
             if [ "$t" != "v${version}" ]; then prev_tag="$t"; break; fi
           done
           if [ -z "$prev_tag" ]; then
