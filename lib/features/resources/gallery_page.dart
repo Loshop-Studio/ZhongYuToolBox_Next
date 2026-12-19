@@ -11,6 +11,7 @@ import '../../core/plugins/plugin_manager.dart';
 import '../../core/plugins/plugin_models.dart';
 import '../../core/responsive/breakpoints.dart';
 import '../../core/storage/image_cache_manager.dart';
+import '../../core/util/feature_access.dart';
 import '../../core/util/formatters.dart';
 import '../../core/util/urls.dart';
 import '../../core/watermark/watermark_service.dart';
@@ -198,26 +199,29 @@ class GalleryTabState extends State<GalleryTab>
             'recycle': widget.recycle,
             'pictureCount': _items.length,
           };
-          return FabMenu(
-            tooltip: '图库操作',
-            heroTag: widget.recycle
-                ? 'gallery-recycle-menu'
-                : 'gallery-add-menu',
-            items: [
+          final items = <FabMenuItem>[
+            if (FeatureAccess.canSeeOwnerOnlyFeatures)
               FabMenuItem(
                 label: '上传图片',
                 icon: Icons.add_photo_alternate_outlined,
                 enabled: !_uploading,
                 onSelected: _chooseUploadSource,
               ),
-              for (final action in actions)
-                FabMenuItem(
-                  label: action.action.label,
-                  icon: pluginIcon(action.action.icon),
-                  onSelected: () =>
-                      openPluginAction(context, action, pageContext),
-                ),
-            ],
+            for (final action in actions)
+              FabMenuItem(
+                label: action.action.label,
+                icon: pluginIcon(action.action.icon),
+                onSelected: () =>
+                    openPluginAction(context, action, pageContext),
+              ),
+          ];
+          if (items.isEmpty) return const SizedBox.shrink();
+          return FabMenu(
+            tooltip: '图库操作',
+            heroTag: widget.recycle
+                ? 'gallery-recycle-menu'
+                : 'gallery-add-menu',
+            items: items,
           );
         },
       ),

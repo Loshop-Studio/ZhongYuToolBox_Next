@@ -11,6 +11,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/plugins/plugin_manager.dart';
 import '../../core/plugins/plugin_models.dart';
 import '../../core/responsive/breakpoints.dart';
+import '../../core/util/feature_access.dart';
 import '../../data/api/oss_api.dart';
 import '../../data/api/quora_api.dart';
 import '../../data/models/quora.dart';
@@ -124,9 +125,7 @@ class _QaPageState extends State<QaPage> {
         // 官方 TabBar 必须有一个选中项；系统分类（sort == 0）排在最前，
         // 因此默认落在「讨论中」（id 0）。
         if (requestedCatalog != null &&
-            catalogs.any(
-              (catalog) => catalog.numericId == requestedCatalog,
-            )) {
+            catalogs.any((catalog) => catalog.numericId == requestedCatalog)) {
           _catalogId = requestedCatalog;
         } else if (_catalogId == 0 && catalogs.isNotEmpty) {
           _catalogId = catalogs.first.numericId;
@@ -199,9 +198,7 @@ class _QaPageState extends State<QaPage> {
       });
       // 未填满可视区时自动续拉（复刻 fillViewport）
       if (_hasMore && _sessions.isNotEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => _fillViewport(),
-        );
+        WidgetsBinding.instance.addPostFrameCallback((_) => _fillViewport());
       }
     } catch (e) {
       if (!mounted) return;
@@ -311,10 +308,10 @@ class _QaPageState extends State<QaPage> {
                   final actions = PluginManager.instance.actionsFor(
                     PluginPositions.askPlusBtn,
                   );
-                  return FabMenu(
-                    tooltip: '问答操作',
-                    heroTag: 'qa-plugin-menu',
-                    items: [
+                  final canUseOwnerOnlyFeatures =
+                      FeatureAccess.canSeeOwnerOnlyFeatures;
+                  final items = <FabMenuItem>[
+                    if (canUseOwnerOnlyFeatures) ...[
                       FabMenuItem(
                         label: '提问',
                         icon: Icons.help_outline,
@@ -337,25 +334,31 @@ class _QaPageState extends State<QaPage> {
                           onSelected: _startVideoQuestion,
                         ),
                       ],
-                      for (final action in actions)
-                        FabMenuItem(
-                          label: action.action.label,
-                          icon: pluginIcon(action.action.icon),
-                          onSelected: () => openPluginAction(context, action, {
-                            'posId': PluginPositions.askPlusBtn,
-                            'catalogId': _catalogId,
-                            'topicId': _filter.subjectId,
-                            'topicName': _filter.subjectLabel,
-                            'keyword': _keyword,
-                            // 旧字段：保留首个「我的」键值，插件升级期间仍可读。
-                            'watchMode': _filter.myRequestKeys.first,
-                            'myStatus': _filter.myRequestKeys,
-                            'teacherStatus': _filter.teacherRequestKeys,
-                            'questionState': _filter.questionState,
-                            'sortKey': _filter.sortKey,
-                          }),
-                        ),
                     ],
+                    for (final action in actions)
+                      FabMenuItem(
+                        label: action.action.label,
+                        icon: pluginIcon(action.action.icon),
+                        onSelected: () => openPluginAction(context, action, {
+                          'posId': PluginPositions.askPlusBtn,
+                          'catalogId': _catalogId,
+                          'topicId': _filter.subjectId,
+                          'topicName': _filter.subjectLabel,
+                          'keyword': _keyword,
+                          // 旧字段：保留首个「我的」键值，插件升级期间仍可读。
+                          'watchMode': _filter.myRequestKeys.first,
+                          'myStatus': _filter.myRequestKeys,
+                          'teacherStatus': _filter.teacherRequestKeys,
+                          'questionState': _filter.questionState,
+                          'sortKey': _filter.sortKey,
+                        }),
+                      ),
+                  ];
+                  if (items.isEmpty) return const SizedBox.shrink();
+                  return FabMenu(
+                    tooltip: '问答操作',
+                    heroTag: 'qa-plugin-menu',
+                    items: items,
                   );
                 },
               ),
@@ -478,6 +481,7 @@ class _QaPageState extends State<QaPage> {
 
   /// 提问：选课程 + 标题 → 画板 → 上传 ZIP/预览图 → CreateSession。
   Future<void> _startAskQuestion() async {
+    if (!FeatureAccess.canSeeOwnerOnlyFeatures) return;
     final selection = await showAskQuestionPicker(context);
     if (selection == null || !mounted) return;
     final sessionId = await Navigator.of(context, rootNavigator: true)
@@ -515,6 +519,7 @@ class _QaPageState extends State<QaPage> {
 
   /// 以音乐画板发起提问：选课程 → 生成画板 → CreateSession。
   Future<void> _startMusicQuestion() async {
+    if (!FeatureAccess.canSeeOwnerOnlyFeatures) return;
     final selection = await showAskQuestionPicker(context);
     if (selection == null || !mounted) return;
     final created = await Navigator.of(context, rootNavigator: true).push<bool>(
@@ -535,6 +540,7 @@ class _QaPageState extends State<QaPage> {
 
   /// 以视频画板发起提问：第一段创建会话，其余分段按顺序回复同一条会话。
   Future<void> _startVideoQuestion() async {
+    if (!FeatureAccess.canSeeOwnerOnlyFeatures) return;
     final selection = await showAskQuestionPicker(context);
     if (selection == null || !mounted) return;
     String? sessionId;
@@ -570,6 +576,7 @@ class _QaPageState extends State<QaPage> {
   }
 
   Future<void> _startImageSearch() async {
+    if (!FeatureAccess.canSeeOwnerOnlyFeatures) return;
     // 桌面端不再弹移动端底部抽屉，直接走文件选择。
     if (context.isDesktopLayout) {
       await _pickAndSearch(_ImageSource.gallery);
@@ -604,6 +611,7 @@ class _QaPageState extends State<QaPage> {
   }
 
   Future<void> _pickAndSearch(_ImageSource source) async {
+    if (!FeatureAccess.canSeeOwnerOnlyFeatures) return;
     Uint8List? bytes;
     var fileName = 'quora.jpg';
     if (source == _ImageSource.camera) {

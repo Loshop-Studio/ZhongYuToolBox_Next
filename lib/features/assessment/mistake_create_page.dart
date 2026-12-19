@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/responsive/breakpoints.dart';
+import '../../core/util/feature_access.dart';
 import '../../core/util/urls.dart';
 import '../../data/api/mistake_v2_api.dart';
 import '../../data/api/oss_api.dart';
@@ -19,6 +20,7 @@ import '../../shared/widgets/tb_progress.dart';
 
 /// 打开「添加错题」：桌面端对话框，移动端页面。
 Future<int?> showCreateMistake(BuildContext context) {
+  if (!FeatureAccess.canSeeOwnerOnlyFeatures) return Future<int?>.value();
   final form = _CreateMistakeForm(desktop: context.isDesktopLayout);
   if (context.isDesktopLayout) {
     return showDialog<int>(
@@ -46,6 +48,7 @@ Future<bool> showEditMistake(
   int? topicId,
   String? title,
 }) async {
+  if (!FeatureAccess.canSeeOwnerOnlyFeatures) return false;
   final form = _CreateMistakeForm(
     desktop: context.isDesktopLayout,
     edit: true,

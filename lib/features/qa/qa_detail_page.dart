@@ -12,6 +12,7 @@ import '../../core/plugins/plugin_models.dart';
 import '../../core/storage/image_cache_manager.dart';
 import '../../core/storage/session_manager.dart';
 import '../../core/util/formatters.dart';
+import '../../core/util/feature_access.dart';
 import '../../core/util/urls.dart';
 import '../../data/api/quora_api.dart';
 import '../../data/models/quora.dart';
@@ -117,6 +118,7 @@ class _QaDetailPageState extends State<QaDetailPage> {
 
   /// 回复：画板 → 上传 ZIP/预览图 → AddMessage → 刷新会话。
   Future<void> _startReply() async {
+    if (!FeatureAccess.canSeeOwnerOnlyFeatures) return;
     final result = await Navigator.of(context, rootNavigator: true)
         .push<String>(
           MaterialPageRoute<String>(
@@ -133,6 +135,7 @@ class _QaDetailPageState extends State<QaDetailPage> {
 
   /// 音乐画板：音频 + 歌词 → 原生画板 → AddMessage。
   Future<void> _startMusicBoard() async {
+    if (!FeatureAccess.canSeeOwnerOnlyFeatures) return;
     final result = await Navigator.of(context, rootNavigator: true).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => MusicComposePage(
@@ -148,6 +151,7 @@ class _QaDetailPageState extends State<QaDetailPage> {
 
   /// 视频画板：本地视频 → 按 10 分钟分段 → 逐段上传并发送。
   Future<void> _startVideoBoard() async {
+    if (!FeatureAccess.canSeeOwnerOnlyFeatures) return;
     final result = await Navigator.of(context, rootNavigator: true).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => VideoComposePage(
@@ -391,31 +395,32 @@ class _QaDetailPageState extends State<QaDetailPage> {
         fit: StackFit.expand,
         children: [
           _buildBody(),
-          Positioned.fill(
-            child: FabMenu(
-              tooltip: '回复',
-              heroTag: 'qa-detail-reply-${widget.sessionId}',
-              items: [
-                FabMenuItem(
-                  label: '回复',
-                  icon: Icons.reply,
-                  onSelected: _startReply,
-                ),
-                if (boardStudioEntryEnabled) ...[
+          if (FeatureAccess.canSeeOwnerOnlyFeatures)
+            Positioned.fill(
+              child: FabMenu(
+                tooltip: '回复',
+                heroTag: 'qa-detail-reply-${widget.sessionId}',
+                items: [
                   FabMenuItem(
-                    label: '导入音乐',
-                    icon: Icons.music_note,
-                    onSelected: _startMusicBoard,
+                    label: '回复',
+                    icon: Icons.reply,
+                    onSelected: _startReply,
                   ),
-                  FabMenuItem(
-                    label: '导入视频',
-                    icon: Icons.movie_outlined,
-                    onSelected: _startVideoBoard,
-                  ),
+                  if (boardStudioEntryEnabled) ...[
+                    FabMenuItem(
+                      label: '导入音乐',
+                      icon: Icons.music_note,
+                      onSelected: _startMusicBoard,
+                    ),
+                    FabMenuItem(
+                      label: '导入视频',
+                      icon: Icons.movie_outlined,
+                      onSelected: _startVideoBoard,
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
         ],
       ),
     );

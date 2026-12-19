@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/responsive/breakpoints.dart';
 import '../../core/storage/local_store.dart';
+import '../../core/util/feature_access.dart';
 import '../../data/api/mistake_v2_api.dart';
 import '../../data/models/mistake_filter.dart';
 import '../../data/models/mistake_v2.dart';
@@ -224,6 +225,7 @@ class _MistakeV2PageState extends State<MistakeV2Page>
   }
 
   Future<void> _createMistake() async {
+    if (!FeatureAccess.canSeeOwnerOnlyFeatures) return;
     final id = await showCreateMistake(context);
     if (id == null || id <= 0 || !mounted) return;
     await _load();
@@ -273,11 +275,12 @@ class _MistakeV2PageState extends State<MistakeV2Page>
               icon: const Icon(Icons.refresh),
             ),
           if (_tabIndex == 1) ...[
-            IconButton(
-              tooltip: '添加错题',
-              onPressed: _createMistake,
-              icon: const Icon(Icons.add),
-            ),
+            if (FeatureAccess.canSeeOwnerOnlyFeatures)
+              IconButton(
+                tooltip: '添加错题',
+                onPressed: _createMistake,
+                icon: const Icon(Icons.add),
+              ),
             IconButton(
               tooltip: '筛选',
               onPressed: _openFilter,
@@ -1031,6 +1034,7 @@ class _MistakeV2DetailPageState extends State<MistakeV2DetailPage> {
   int _reload = 0;
 
   Future<void> _edit() async {
+    if (!FeatureAccess.canSeeOwnerOnlyFeatures) return;
     final id = int.tryParse(widget.itemId) ?? 0;
     if (id <= 0) return;
     try {
@@ -1063,11 +1067,12 @@ class _MistakeV2DetailPageState extends State<MistakeV2DetailPage> {
       appBar: AppBar(
         title: const Text('错题详情'),
         actions: [
-          IconButton(
-            tooltip: '编辑错题',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: _edit,
-          ),
+          if (FeatureAccess.canSeeOwnerOnlyFeatures)
+            IconButton(
+              tooltip: '编辑错题',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: _edit,
+            ),
           IconButton(
             tooltip: '加入错题集',
             icon: const Icon(Icons.create_new_folder_outlined),

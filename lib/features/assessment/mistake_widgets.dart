@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/responsive/breakpoints.dart';
+import '../../core/util/feature_access.dart';
 import '../../core/util/formatters.dart';
 import '../../core/util/urls.dart';
 import '../../data/api/mistake_v2_api.dart';
@@ -261,6 +262,7 @@ class _MistakePreviewPaneState extends State<MistakePreviewPane> {
   int _reload = 0;
 
   Future<void> _edit() async {
+    if (!FeatureAccess.canSeeOwnerOnlyFeatures) return;
     final item = widget.item;
     final id = int.tryParse(item.id) ?? 0;
     if (id <= 0) return;
@@ -311,12 +313,13 @@ class _MistakePreviewPaneState extends State<MistakePreviewPane> {
                   ),
                 ),
               ),
-              IconButton(
-                tooltip: '编辑错题',
-                visualDensity: VisualDensity.compact,
-                onPressed: _edit,
-                icon: const Icon(Icons.edit_outlined),
-              ),
+              if (FeatureAccess.canSeeOwnerOnlyFeatures)
+                IconButton(
+                  tooltip: '编辑错题',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _edit,
+                  icon: const Icon(Icons.edit_outlined),
+                ),
               IconButton(
                 tooltip: '加入错题集',
                 visualDensity: VisualDensity.compact,
@@ -413,6 +416,7 @@ class MistakeCollectionList extends StatelessWidget {
 
 /// 编辑一条错题（拉取详情后打开编辑表单），返回是否保存成功。
 Future<bool> editMistakeItem(BuildContext context, MistakeItemV2 item) async {
+  if (!FeatureAccess.canSeeOwnerOnlyFeatures) return false;
   final id = int.tryParse(item.id) ?? 0;
   if (id <= 0) return false;
   try {
@@ -540,11 +544,12 @@ Future<void> showMistakeItemSheet(
               title: const Text('查看详情'),
               onTap: () => run('open'),
             ),
-            ListTile(
-              leading: const Icon(Icons.edit_outlined),
-              title: const Text('编辑错题'),
-              onTap: () => run('edit'),
-            ),
+            if (FeatureAccess.canSeeOwnerOnlyFeatures)
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('编辑错题'),
+                onTap: () => run('edit'),
+              ),
             ListTile(
               leading: const Icon(Icons.create_new_folder_outlined),
               title: const Text('加入错题集'),
@@ -600,16 +605,17 @@ Future<void> showMistakeItemContextMenu(
           ],
         ),
       ),
-      const PopupMenuItem<String>(
-        value: 'edit',
-        child: Row(
-          children: [
-            Icon(Icons.edit_outlined, size: 18),
-            SizedBox(width: 12),
-            Text('编辑错题'),
-          ],
+      if (FeatureAccess.canSeeOwnerOnlyFeatures)
+        const PopupMenuItem<String>(
+          value: 'edit',
+          child: Row(
+            children: [
+              Icon(Icons.edit_outlined, size: 18),
+              SizedBox(width: 12),
+              Text('编辑错题'),
+            ],
+          ),
         ),
-      ),
       const PopupMenuItem<String>(
         value: 'add',
         child: Row(

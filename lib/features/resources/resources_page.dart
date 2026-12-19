@@ -7,6 +7,7 @@ import '../../core/plugins/plugin_manager.dart';
 import '../../core/plugins/plugin_models.dart';
 import '../../core/responsive/breakpoints.dart';
 import '../../core/util/formatters.dart';
+import '../../core/util/feature_access.dart';
 import '../../data/api/note_api.dart';
 import '../../data/models/note.dart';
 import '../../shared/widgets/app_actions.dart';
@@ -534,6 +535,7 @@ class _NoteBrowserState extends State<NoteBrowser> {
   }
 
   Widget _buildList(BuildContext context, {required bool desktop}) {
+    final canImportPdf = FeatureAccess.canSeeOwnerOnlyFeatures;
     return Stack(
       children: [
         Column(
@@ -554,19 +556,20 @@ class _NoteBrowserState extends State<NoteBrowser> {
                   label: '新建文件夹',
                   onSelected: () => showToast(context, '新建文件夹功能尚未完成'),
                 ),
-                FabMenuItem(
-                  icon: Icons.upload_file_outlined,
-                  label: '导入 PDF/图片',
-                  onSelected: () async {
-                    final parentId = _allMode ? '0' : _currentFolderId;
-                    final parentName = _allMode ? '根目录' : _crumbs.last.name;
-                    final ok = await context.push<bool>(
-                      '/pdf-import?parentId=${Uri.encodeComponent(parentId)}'
-                      '&name=${Uri.encodeComponent(parentName)}',
-                    );
-                    if (ok == true && mounted) _load();
-                  },
-                ),
+                if (canImportPdf)
+                  FabMenuItem(
+                    icon: Icons.upload_file_outlined,
+                    label: '导入 PDF/图片',
+                    onSelected: () async {
+                      final parentId = _allMode ? '0' : _currentFolderId;
+                      final parentName = _allMode ? '根目录' : _crumbs.last.name;
+                      final ok = await context.push<bool>(
+                        '/pdf-import?parentId=${Uri.encodeComponent(parentId)}'
+                        '&name=${Uri.encodeComponent(parentName)}',
+                      );
+                      if (ok == true && mounted) _load();
+                    },
+                  ),
                 for (final action in PluginManager.instance.actionsFor(
                   PluginPositions.notePlusBtn,
                 ))

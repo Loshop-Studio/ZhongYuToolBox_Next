@@ -14,6 +14,7 @@ import '../../core/network/api_client.dart';
 import '../../core/responsive/breakpoints.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/storage/session_manager.dart';
+import '../../core/util/feature_access.dart';
 import '../../core/web/app_webview_environment.dart';
 import '../../core/web/image_preview_bridge.dart';
 import '../../data/api/exam_api.dart';
@@ -502,6 +503,9 @@ class _ExamQuestionPaneState extends State<ExamQuestionPane> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final canShowUnfinishedAnswers = FeatureAccess.canSeeOwnerOnlyFeatures;
+    final showAnalysis =
+        _showAnalysis && (!_notSubmitted || canShowUnfinishedAnswers);
     return Column(
       children: [
         Padding(
@@ -518,7 +522,7 @@ class _ExamQuestionPaneState extends State<ExamQuestionPane> {
                   ),
                 ),
               ),
-              if (_notSubmitted)
+              if (_notSubmitted && canShowUnfinishedAnswers)
                 IconButton(
                   visualDensity: VisualDensity.compact,
                   tooltip: _showAnalysis ? '隐藏答案和解析' : '显示答案和解析',
@@ -551,7 +555,7 @@ class _ExamQuestionPaneState extends State<ExamQuestionPane> {
             examId: widget.examId,
             questionId: widget.questionId,
             taskState: widget.taskState,
-            showAnalysis: _showAnalysis,
+            showAnalysis: showAnalysis,
             onAnswered: widget.onAnswered,
             onHelpChanged: widget.onHelpChanged,
           ),

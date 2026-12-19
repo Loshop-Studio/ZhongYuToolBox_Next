@@ -11,6 +11,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/plugins/plugin_models.dart';
 import '../../core/responsive/breakpoints.dart';
 import '../../core/storage/session_manager.dart';
+import '../../core/util/feature_access.dart';
 import '../../core/util/file_saver.dart';
 import '../../data/api/exam_api.dart';
 import '../../data/api/exam_mistake_api.dart';
@@ -99,14 +100,18 @@ class _ExamDetailPageState extends State<ExamDetailPage>
   Map<String, dynamic>? _analysis;
 
   /// 答题卡视图：题目视图缓存 + 已选答案 + 本地已作答标记
-  final Map<int, Map<String, dynamic>> _sheetViews = <int, Map<String, dynamic>>{};
+  final Map<int, Map<String, dynamic>> _sheetViews =
+      <int, Map<String, dynamic>>{};
   final Map<int, Set<String>> _sheetPicked = <int, Set<String>>{};
   final Set<int> _answeredOverridesLocal = <int>{};
   bool _sheetLoading = false;
+
   /// 答题卡里非选择题的作答图：questionId → uuid → URL
-  final Map<int, Map<String, String>> _sheetImages = <int, Map<String, String>>{};
+  final Map<int, Map<String, String>> _sheetImages =
+      <int, Map<String, String>>{};
   String? _sheetUploadingUuid;
   bool _sheetRequested = false;
+
   /// 只有未交卷时才显示答题卡
   bool _sheetAvailable = true;
   ExamReview? _review;
@@ -378,6 +383,7 @@ class _ExamDetailPageState extends State<ExamDetailPage>
   /// 已批改：标准答案取 `GetQuestionViewAsync` 的 `examComments`；
   /// 未批改：从 `ExportWordAsync?showAnswer=true` 导出的 docx 里解析 `【答案】`。
   Future<void> _autoAnswerObjective() async {
+    if (!FeatureAccess.canSeeOwnerOnlyFeatures) return;
     if (_examId <= 0 || _questions.isEmpty) return;
     // 订正模式只处理需要订正的题；作答模式全试一遍（非客观题会被跳过）
     final targets = <ExamQuestion>[
@@ -520,7 +526,6 @@ class _ExamDetailPageState extends State<ExamDetailPage>
     }
   }
 
-
   /// 点成绩行 → 该学生的整份答卷（二级页面）。
   void _openStudentPaper(Map<String, dynamic> student) {
     final studentId = (student['studentId'] as num?)?.toInt() ?? 0;
@@ -555,6 +560,7 @@ class _ExamDetailPageState extends State<ExamDetailPage>
 
   /// 下载试卷（docx）：由用户勾选是否带答案。
   Future<void> _downloadPaper() async {
+    if (!FeatureAccess.canSeeOwnerOnlyFeatures) return;
     final testPaperId = (_task['testPagerId'] as num?)?.toInt() ?? 0;
     if (testPaperId <= 0) {
       showToast(context, '这份测评没有试卷编号');
@@ -746,6 +752,7 @@ class _ExamDetailPageState extends State<ExamDetailPage>
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final busy = _syncing || _recognizing || _exporting;
+    final canUseOwnerOnlyFeatures = FeatureAccess.canSeeOwnerOnlyFeatures;
     return Column(
       children: [
         Padding(
@@ -783,21 +790,22 @@ class _ExamDetailPageState extends State<ExamDetailPage>
                 tooltip: '更多操作',
                 onSelected: _onEmbeddedAction,
                 itemBuilder: (_) => [
-                  PopupMenuItem<String>(
-                    value: 'answers',
-                    child: Row(
-                      children: [
-                        Icon(
-                          _showStandardAnswers
-                              ? Icons.check_box
-                              : Icons.check_box_outline_blank,
-                          size: 18,
-                        ),
-                        const SizedBox(width: 10),
-                        const Text('标出标准答案'),
-                      ],
+                  if (canUseOwnerOnlyFeatures)
+                    PopupMenuItem<String>(
+                      value: 'answers',
+                      child: Row(
+                        children: [
+                          Icon(
+                            _showStandardAnswers
+                                ? Icons.check_box
+                                : Icons.check_box_outline_blank,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 10),
+                          const Text('标出标准答案'),
+                        ],
+                      ),
                     ),
-                  ),
                   PopupMenuItem<String>(
                     value: 'sync',
                     enabled: !_syncing,
@@ -825,22 +833,24 @@ class _ExamDetailPageState extends State<ExamDetailPage>
                       _task['isCollect'] == true ? '取消收藏' : '收藏',
                     ),
                   ),
-                  PopupMenuItem<String>(
-                    value: 'auto',
-                    enabled: !_autoBusy,
-                    child: _buildMenuItem(
-                      Icons.auto_fix_high,
-                      _revising ? '自动订正客观题' : '自动作答客观题',
+                  if (canUseOwnerOnlyFeatures) ...[
+                    PopupMenuItem<String>(
+                      value: 'auto',
+                      enabled: !_autoBusy,
+                      child: _buildMenuItem(
+                        Icons.auto_fix_high,
+                        _revising ? '自动订正客观题' : '自动作答客观题',
+                      ),
                     ),
-                  ),
-                  PopupMenuItem<String>(
-                    value: 'paper',
-                    enabled: !_exporting,
-                    child: _buildMenuItem(
-                      Icons.file_download_outlined,
-                      '下载试卷（docx）',
+                    PopupMenuItem<String>(
+                      value: 'paper',
+                      enabled: !_exporting,
+                      child: _buildMenuItem(
+                        Icons.file_download_outlined,
+                        '下载试卷（docx）',
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ],
@@ -906,6 +916,7 @@ class _ExamDetailPageState extends State<ExamDetailPage>
   Widget _buildSettingsDrawer() {
     final scheme = Theme.of(context).colorScheme;
     final count = _wrongCount;
+    final canUseOwnerOnlyFeatures = FeatureAccess.canSeeOwnerOnlyFeatures;
 
     Widget viewTile(String label, IconData icon, int value) {
       final selected = _view == value;
@@ -952,21 +963,23 @@ class _ExamDetailPageState extends State<ExamDetailPage>
             viewTile('分析', Icons.insights_outlined, 2),
             viewTile('答题卡', Icons.grid_view_outlined, 3),
             const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.label_outline),
-              title: const Text('标出标准答案'),
-              subtitle: Text(
-                _loadingStandardAnswers ? '正在读取作答…' : '在题目列表里用灰字显示',
+            if (canUseOwnerOnlyFeatures) ...[
+              ListTile(
+                leading: const Icon(Icons.label_outline),
+                title: const Text('标出标准答案'),
+                subtitle: Text(
+                  _loadingStandardAnswers ? '正在读取作答…' : '在题目列表里用灰字显示',
+                ),
+                trailing: _showStandardAnswers
+                    ? Icon(Icons.check, size: 18, color: scheme.primary)
+                    : null,
+                onTap: () {
+                  Navigator.of(context).pop();
+                  unawaited(_toggleStandardAnswers());
+                },
               ),
-              trailing: _showStandardAnswers
-                  ? Icon(Icons.check, size: 18, color: scheme.primary)
-                  : null,
-              onTap: () {
-                Navigator.of(context).pop();
-                unawaited(_toggleStandardAnswers());
-              },
-            ),
-            const Divider(height: 1),
+              const Divider(height: 1),
+            ],
             ListTile(
               leading: const Icon(Icons.playlist_add_check),
               title: const Text('加入错题本'),
@@ -1011,30 +1024,32 @@ class _ExamDetailPageState extends State<ExamDetailPage>
                 unawaited(_toggleCollect());
               },
             ),
-            ListTile(
-              leading: const Icon(Icons.auto_fix_high),
-              title: Text(_revising ? '自动订正客观题' : '自动作答客观题'),
-              subtitle: const Text('按标准答案批量提交判断题 / 选择题'),
-              enabled: !_autoBusy,
-              onTap: _autoBusy
-                  ? null
-                  : () {
-                      Navigator.of(context).pop();
-                      unawaited(_autoAnswerObjective());
-                    },
-            ),
-            ListTile(
-              leading: const Icon(Icons.file_download_outlined),
-              title: const Text('下载试卷（docx）'),
-              subtitle: const Text('可选择是否包含答案'),
-              enabled: !_exporting,
-              onTap: _exporting
-                  ? null
-                  : () {
-                      Navigator.of(context).pop();
-                      unawaited(_downloadPaper());
-                    },
-            ),
+            if (canUseOwnerOnlyFeatures) ...[
+              ListTile(
+                leading: const Icon(Icons.auto_fix_high),
+                title: Text(_revising ? '自动订正客观题' : '自动作答客观题'),
+                subtitle: const Text('按标准答案批量提交判断题 / 选择题'),
+                enabled: !_autoBusy,
+                onTap: _autoBusy
+                    ? null
+                    : () {
+                        Navigator.of(context).pop();
+                        unawaited(_autoAnswerObjective());
+                      },
+              ),
+              ListTile(
+                leading: const Icon(Icons.file_download_outlined),
+                title: const Text('下载试卷（docx）'),
+                subtitle: const Text('可选择是否包含答案'),
+                enabled: !_exporting,
+                onTap: _exporting
+                    ? null
+                    : () {
+                        Navigator.of(context).pop();
+                        unawaited(_downloadPaper());
+                      },
+              ),
+            ],
           ],
         ),
       ),
@@ -1073,7 +1088,9 @@ class _ExamDetailPageState extends State<ExamDetailPage>
         for (final question in _questions)
           if (question.revisingResult > 0) question.id,
       },
-      answers: _showStandardAnswers ? _standardAnswers : const <int, String>{},
+      answers: FeatureAccess.canSeeOwnerOnlyFeatures && _showStandardAnswers
+          ? _standardAnswers
+          : const <int, String>{},
       onSelect: (id) {
         if (staged) {
           final index = _questions.indexWhere((q) => q.id == id);
@@ -1175,7 +1192,7 @@ class _ExamDetailPageState extends State<ExamDetailPage>
             padding: const EdgeInsets.fromLTRB(2, 10, 2, 6),
             child: Text(
               '${group.number > 0 ? '${_chineseNo(group.number)}、' : ''}'
-              '${group.name}'
+                      '${group.name}'
                   .trim(),
               style: textTheme.titleSmall?.copyWith(
                 fontWeight: FontWeight.w700,
@@ -1238,7 +1255,8 @@ class _ExamDetailPageState extends State<ExamDetailPage>
                     ChoiceChip(
                       label: Text(option),
                       selected: picked.contains(option),
-                      onSelected: (_) => _sheetPick(question, choiceFlow!, option),
+                      onSelected: (_) =>
+                          _sheetPick(question, choiceFlow!, option),
                     ),
                 ],
               ),
@@ -1301,7 +1319,9 @@ class _ExamDetailPageState extends State<ExamDetailPage>
           in ((view['qstAnswers'] as List?) ?? const []).whereType<Map>()) {
         final raw = item['answers'];
         if (raw is List) {
-          result.addAll(raw.map((e) => e.toString()).where((e) => e.isNotEmpty));
+          result.addAll(
+            raw.map((e) => e.toString()).where((e) => e.isNotEmpty),
+          );
         }
       }
     }
@@ -1376,10 +1396,7 @@ class _ExamDetailPageState extends State<ExamDetailPage>
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows);
   }
 
-  Widget _buildSheetImageRow(
-    ExamQuestion question,
-    Map<String, dynamic> flow,
-  ) {
+  Widget _buildSheetImageRow(ExamQuestion question, Map<String, dynamic> flow) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final uuid = ExamAnswerView.answerUuid(flow);
@@ -1520,7 +1537,9 @@ class _ExamDetailPageState extends State<ExamDetailPage>
       await ExamApi.answerQuestion(
         taskId: widget.taskId,
         questionId: question.id,
-        answers: [(uuid: uuid, answers: [url])],
+        answers: [
+          (uuid: uuid, answers: [url]),
+        ],
         revising: _revising,
       );
       if (!mounted) return;
@@ -1548,6 +1567,7 @@ class _ExamDetailPageState extends State<ExamDetailPage>
 
   /// 「⋯」里切换：题目列表用灰字标出标准答案。
   Future<void> _toggleStandardAnswers() async {
+    if (!FeatureAccess.canSeeOwnerOnlyFeatures) return;
     if (_showStandardAnswers) {
       setState(() => _showStandardAnswers = false);
       return;
@@ -1560,6 +1580,7 @@ class _ExamDetailPageState extends State<ExamDetailPage>
 
   /// 逐题拉一次作答（只保留选择题/判断题，图片作答跳过），4 路并发。
   Future<void> _loadStandardAnswers() async {
+    if (!FeatureAccess.canSeeOwnerOnlyFeatures) return;
     if (_examId <= 0 || _loadingStandardAnswers) return;
     setState(() => _loadingStandardAnswers = true);
     try {
