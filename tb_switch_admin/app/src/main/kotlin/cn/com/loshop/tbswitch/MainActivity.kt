@@ -79,7 +79,9 @@ class MainActivity : Activity() {
     }
 
     private fun loadState() {
-        switchView.setBusy(true)
+        // 只显示「同步中」，不锁触摸：上一次在 502 时，refresh 把 busy 一直占着，
+        // 用户滑不动、看起来就是卡死。真正锁触摸的只有 toggle 进行中（busy）。
+        switchView.setLoading(true)
         executor.execute {
             try {
                 val token = login()
@@ -87,12 +89,12 @@ class MainActivity : Activity() {
                 val enabled = settings.optBoolean("toolboxEnabled", true)
                 runOnUiThread {
                     switchView.setState(enabled)
-                    switchView.setBusy(false)
+                    switchView.setLoading(false)
                     switchView.setMessage(null)
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    switchView.setBusy(false)
+                    switchView.setLoading(false)
                     switchView.setMessage("读取失败：${e.message ?: "网络错误"}")
                 }
             }
@@ -178,6 +180,7 @@ class SwitchView(context: Context) : View(context) {
     var onToggle: ((Boolean) -> Unit)? = null
 
     private var busy = false
+    private var loading = false
     private var message: String? = null
 
     /** 0 = 旋钮最左（开启），1 = 旋钮最右（关闭） */
@@ -197,6 +200,11 @@ class SwitchView(context: Context) : View(context) {
 
     fun setBusy(value: Boolean) {
         busy = value
+        invalidate()
+    }
+
+    fun setLoading(value: Boolean) {
+        loading = value
         invalidate()
     }
 
@@ -285,6 +293,10 @@ class SwitchView(context: Context) : View(context) {
             paint.textSize = 12f * sc
             paint.color = Color.RED
             canvas.drawText(message!!, width / 2f, sr.bottom + 14f * sc + 16f * sc + 24f * sc, paint)
+        } else if (loading) {
+            paint.textSize = 12f * sc
+            paint.color = COL_HINT
+            canvas.drawText("同步中…", width / 2f, sr.bottom + 14f * sc + 16f * sc + 24f * sc, paint)
         }
     }
 
