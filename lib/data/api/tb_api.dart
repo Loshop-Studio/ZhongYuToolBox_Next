@@ -380,6 +380,18 @@ class TbApi {
     );
   }
 
+  /// 公开配置（免签名）：全局开关 + 上传功能白名单
+  ///
+  /// GET /v2/Public/AppConfig → {toolboxEnabled, uploadWhitelist[]}
+  static Future<Map<String, dynamic>> getAppConfig() async {
+    final resp = await _dio.get('$base/v2/Public/AppConfig');
+    final data = resp.data;
+    if (data is Map && data['ok'] == true && data['data'] is Map) {
+      return Map<String, dynamic>.from(data['data'] as Map);
+    }
+    throw const TbApiException('app_config', '获取全局配置失败');
+  }
+
   /// 检查更新
   static Future<TbUpdateResult> checkUpdate({
     String? platform,

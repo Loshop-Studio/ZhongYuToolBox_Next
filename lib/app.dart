@@ -20,6 +20,8 @@ import 'features/about/force_update_page.dart';
 import 'features/about/update_prompt.dart';
 import 'features/about/update_service.dart';
 import 'features/auth/block_page.dart';
+import 'features/auth/toolbox_closed_page.dart';
+import 'core/util/feature_access.dart';
 import 'features/oobe/oobe_store.dart';
 import 'features/resources/cloud_note_text_font.dart';
 import 'features/search/global_search_host.dart';
@@ -37,6 +39,9 @@ class ZhongYuApp extends StatefulWidget {
 
 class _ZhongYuAppState extends State<ZhongYuApp> with WidgetsBindingObserver {
   bool _ready = false;
+
+  /// TBT 全局开关「启用 Toolbox」；关闭时只显示拦截页。
+  bool _toolboxEnabled = true;
   ForceUpdateInfo? _forceUpdate;
 
   /// 可选更新：不拦截，但会弹一次「下载更新 / 暂不」的对话框
@@ -139,6 +144,7 @@ class _ZhongYuAppState extends State<ZhongYuApp> with WidgetsBindingObserver {
 
     final session = SessionManager.instance;
     await session.bootstrap();
+    await _refreshToolboxConfig();
     // 代理配置要早于任何接口请求读取，登录页 / 首页请求才会走代理。
     await ProxySettings.instance.init();
     await ThemePrefs.instance.init();
@@ -214,6 +220,35 @@ class _ZhongYuAppState extends State<ZhongYuApp> with WidgetsBindingObserver {
       });
       _scheduleOptionalUpdatePrompt();
       _scheduleFailedUpdateNotice();
+    }
+  }
+
+  /// 拉取 TBT 的全局配置：启用开关 + 上传功能白名单。
+  /// 失败不拦（沿用上次的状态，默认开启）。
+  Future<void> _refreshToolboxConfig() async {
+    try {
+      final cfg = await TbApi.getAppConfig();
+      final enabled = cfg['toolboxEnabled'] != false;
+      final raw = cfg['uploadWhitelist'];
+      if (raw is List) {
+        FeatureAccess.configure(raw.map((e) => e.toString()));
+      }
+      if (!mounted) {
+        _toolboxEnabled = enabled;
+        return;
+      }
+      if (enabled != _toolboxEnabled) {
+        setState(() => _toolboxEnabled = enabled);
+      }
+    } catch (_) {
+      /* 网络失败不拦截 */
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshToolboxConfig());
     }
   }
 
@@ -330,6 +365,22 @@ class _ZhongYuAppState extends State<ZhongYuApp> with WidgetsBindingObserver {
         supportedLocales: const [_locale],
         localizationsDelegates: _delegates,
         home: const _SplashPage(),
+      );
+    }
+    // 全局开关关闭：直接拦截，任何页面都进不去。
+    if (!_toolboxEnabled) {
+      return MaterialApp(
+        title: AppConfig.brandName,
+        debugShowCheckedModeBanner: false,
+        theme: theme,
+        darkTheme: darkTheme,
+        themeMode: themeMode,
+        locale: _locale,
+        supportedLocales: const [_locale],
+        localizationsDelegates: _delegates,
+        home: ToolboxClosedPage(
+          onRetry: () => unawaited(_refreshToolboxConfig()),
+        ),
       );
     }
     // 强制更新优先于一切：不可关闭，只能前往更新。
