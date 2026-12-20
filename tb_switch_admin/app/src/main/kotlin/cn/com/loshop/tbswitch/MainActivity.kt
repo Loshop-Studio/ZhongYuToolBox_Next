@@ -42,6 +42,14 @@ class MainActivity : Activity() {
         setContentView(switchView)
 
         applyLightStatusBar()
+    }
+
+    /**
+     * 每次回到前台都拉一次最新状态：在网页 / 另一台设备上改过开关后，
+     * 切回 App 就能看到真实值（之前只在 onCreate 拉，切回来是旧状态）。
+     */
+    override fun onResume() {
+        super.onResume()
         loadState()
     }
 
