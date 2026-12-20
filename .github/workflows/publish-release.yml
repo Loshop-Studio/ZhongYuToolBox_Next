@@ -470,12 +470,12 @@ jobs:
       - name: Upload assets to Gitea
         id: upload
         if: env.GITEA_TOKEN != ''
-        timeout-minutes: 30
+        timeout-minutes: 45
         env:
           # 单个文件单次上传的时间上限：超过就掐掉，隔一会儿重试
-          # 实测线上 30–177MB 的包 6–23 秒就传完，1 分钟足够；卡住就说明链路有问题
-          UPLOAD_TIMEOUT_SECONDS: '60'
-          UPLOAD_ATTEMPTS: '3'
+          # 180MB 的 APK 跨境上传偶尔会低于 speed-limit，给足 5 分钟而不是 1 分钟
+          UPLOAD_TIMEOUT_SECONDS: '300'
+          UPLOAD_ATTEMPTS: '4'
         run: |
           set -euo pipefail
           api="$GITEA_URL/api/v1/repos/$GITEA_REPO"
@@ -489,7 +489,7 @@ jobs:
               set +e
               code=$(curl -sS --http1.1 \
                 --max-time "$UPLOAD_TIMEOUT_SECONDS" \
-                --speed-limit 10240 --speed-time 30 \
+                --speed-limit 1024 --speed-time 60 \
                 -o asset.json -w '%{http_code}' -X POST -H "$auth" \
                 -F "attachment=@$f" "$api/releases/$release_id/assets?name=$name")
               rc=$?
@@ -597,10 +597,9 @@ jobs:
   report-to-tbtapi:
     runs-on: ubuntu-latest
     needs:
-      - gitea
       - delta
       - zy-oss
-    # delta / gitea / oss 出问题也不能挡住版本上报：客户端靠这条记录才知道有新版本
+    # 不依赖 gitea：OSS 传成功就该上报（gitea 传大文件经常超时，不能拖住 tbt）
     if: always() && !cancelled()
     env:
       TB_ACTION_SECRET: ${{ secrets.TB_ACTION_SECRET }}
