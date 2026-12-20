@@ -122,8 +122,29 @@ function sign(method, pathname, params, bodyBuf) {
 }
 
 const bodyBuf = Buffer.from(JSON.stringify(payload));
-const url = sign('POST', '/v2/Internal/AddStableVersion', {}, bodyBuf);
-const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: bodyBuf });
-const text = await res.text();
-if (!res.ok) throw new Error(`上报失败: ${res.status} ${text}`);
-console.log(`reported ${version}+${build}: ${text}`);
+
+// GitHub runner 到 tbapi 的连通性偶尔会抖（ConnectTimeoutError）。
+// 每次重试都重新签名（ts/nonce 会过期），最多 5 次、间隔递增。
+let reported = false;
+let lastErr = null;
+for (let attempt = 1; attempt <= 5; attempt++) {
+  try {
+    const url = sign('POST', '/v2/Internal/AddStableVersion', {}, bodyBuf);
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: bodyBuf,
+      signal: AbortSignal.timeout(60000),
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`上报失败: ${res.status} ${text}`);
+    console.log(`reported ${version}+${build}: ${text}`);
+    reported = true;
+    break;
+  } catch (e) {
+    lastErr = e;
+    console.warn(`第 ${attempt} 次上报失败：${e?.message || e}`);
+    if (attempt < 5) await new Promise((r) => setTimeout(r, attempt * 5000));
+  }
+}
+if (!reported) throw lastErr;
