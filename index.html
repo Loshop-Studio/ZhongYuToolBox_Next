@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh-CN" data-page-lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>中育Toolbox – 云笔记、图库、测评、专栏、随身答，一个客户端</title>
+  <meta name="description" content="中育Toolbox 是把学校云笔记、图库、测评、错题本、在线专栏、优客畅学和随身答收在一起的跨平台客户端，支持 Windows、Android、iOS 与 macOS，以 GPL-3.0 开源、无广告。">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#eef2f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#101418" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="中育Toolbox">
+  <meta property="og:description" content="云笔记、图库、测评、专栏与随身答，一个客户端。开源、无广告，支持 Windows、Android、iOS 与 macOS。">
+  <meta property="og:image" content="https://raw.githubusercontent.com/Loshop-Studio/ZhongYuToolBox_Next/main/site/assets/icon.png">
+  <meta name="twitter:card" content="summary">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"中育Toolbox","description":"把学校云笔记、图库、测评、错题本、在线专栏、优客畅学和随身答收在一起的跨平台客户端。","applicationCategory":"EducationalApplication","operatingSystem":"Windows, Android, iOS, macOS","downloadUrl":"https://git.loshop.com.cn/LoshopStudio/ToolboxRelease/releases","license":"https://www.gnu.org/licenses/gpl-3.0.html","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"CNY"}}</script>
+  <link rel="icon" href="assets/icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="assets/icon.png">
+  <link rel="preload" href="assets/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <a class="skip" href="#download">跳到下载</a>
+
+  <header class="bar" id="bar">
+    <a class="brand" href="#top" aria-label="中育Toolbox"><img class="glyph" src="assets/icon.png" alt="" width="26" height="26"><span>中育Toolbox</span></a>
+    <div class="links">
+      <nav class="segs nav" aria-label="页面导航">
+        <a class="seg" href="#features">功能</a>
+        <a class="seg" href="#download">下载</a>
+        <a class="seg" href="#changelog">更新日志</a>
+        <a class="seg" href="dev.html">开发版</a>
+        <a class="seg" href="https://loshopstudio.feishu.cn/wiki/UaNiwmu6xiCPBOkhSExcYCIOn79" target="_blank" rel="noopener">使用说明</a>
+      </nav>
+      <div class="segs">
+        <a class="seg" href="https://github.com/Loshop-Studio/ZhongYuToolBox_Next" id="gh-link" aria-label="GitHub 仓库"><span class="seg-icon"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56v-1.96c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04.74.81 1.18 1.83 1.18 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.68.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg></span><span class="gh-name">GitHub</span></a>
+      </div>
+    </div>
+  </header>
+
+  <main class="stage" id="top">
+    <div class="dock" id="dock">
+      <div class="dock-view">
+        <button class="emblem" id="emblem" type="button" aria-label="上传（点一下播放形状动画）" title="上传（点一下播放形状动画）">
+          <span class="emblem-press">
+            <svg class="emblem-shape" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+              <path id="emblem-path" d="M1 .5A.5 .5 0 1 1 0 .5A.5 .5 0 1 1 1 .5Z"/>
+            </svg>
+            <svg class="emblem-glyph" viewBox="0 0 24 24" aria-hidden="true">
+              <path class="glyph-arrow" d="M12 16.4V5.4M12 5.4l4.6 4.6M12 5.4 7.4 10" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+              <path class="glyph-tray" d="M5 18.7h14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+            </svg>
+          </span>
+        </button>
+        <div class="dock-title" aria-hidden="true">
+          <div class="dock-part"><p class="dock-name">功能</p><p class="dock-sub">5 个模块 · 插件 · MCP</p></div>
+          <div class="dock-part"><p class="dock-name">下载</p><p class="dock-sub" id="dock-dl-meta"></p></div>
+          <div class="dock-part"><p class="dock-name">更新日志</p><p class="dock-sub" id="dock-cl-meta"></p></div>
+        </div>
+      </div>
+    </div>
+
+    <section class="hero" id="hero">
+      <div class="spot" id="spot"></div>
+      <div class="hero-copy" id="hero-copy">
+        <a class="release-tag" id="hero-release" href="#changelog"><span class="latest">最新</span><span id="hero-release-text">v1.3.1</span></a>
+        <h1 class="title">
+          <span class="title-word">中育Toolbox</span>
+          <span class="title-for"><span>适用于</span> <span id="hero-platform">Windows</span></span>
+        </h1>
+        <p class="lede">把云笔记、图库、测评、专栏和随身答收进同一个客户端。账号和主题都留在本地，开源、无广告。</p>
+        <div class="cta-block">
+          <a class="cta" id="cta" href="#download"><span class="cta-icon"><svg viewBox="0 0 20 20" width="22" height="22" aria-hidden="true"><path d="M10 3.5v11m0 0-4.5-4.5m4.5 4.5 4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span id="cta-title">选择下载版本</span></a>
+          <p class="cta-sub" id="cta-sub" hidden></p>
+          <p class="cta-note" id="cta-note" hidden></p>
+          <a class="cta-help" href="https://loshopstudio.feishu.cn/wiki/UaNiwmu6xiCPBOkhSExcYCIOn79" target="_blank" rel="noopener">首次使用？查看使用说明<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M6 3.5h6.5V10M12.25 3.75 4 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        </div>
+      </div>
+
+      <p class="scroll-hint" id="scroll-hint" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 2.5v11m0 0-4-4m4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>向下滚动查看功能、下载和更新日志</span></p>
+    </section>
+
+    <div class="flow">
+      <section class="part" id="features" aria-labelledby="features-title">
+        <div class="part-head">
+          <h2 class="headline" id="features-title">功能</h2>
+          <p class="lead">五个模块共用一套账号：登录一次，笔记、测评、课程和随身答就都在手边。</p>
+          <p class="meta">5 个模块 · 多账号 · 插件 · MCP</p>
+        </div>
+        <ul class="feats">
+          <li class="feat wide">
+            <span class="feat-no">01</span>
+            <h3>资源</h3>
+            <p>云笔记按文件夹浏览，搜索、重命名、移动和回收站都在，笔记可以导出 PDF，也能把整本笔记的页面截图打包下载。图库支持拍照或从相册上传，点开是原图，双指、滚轮和拖动都能缩放。</p>
+            <p class="feat-tags"><span>云笔记</span><span>图库</span><span>搜索</span><span>回收站</span><span>PDF 导出</span><span>教师分享</span></p>
+          </li>
+          <li class="feat">
+            <span class="feat-no">02</span>
+            <h3>测评</h3>
+            <p>待处理、已完成、全部三个列表随时切换；每道题都带答案、解析和知识点。概览给出总分、均分、最高最低与五项进度，题目分析能追到错的是谁。本人的错题可以一键加进官方错题本，客观题答案还能导出 xlsx。</p>
+            <p class="feat-tags"><span>三栏列表</span><span>题目解析</span><span>成绩概览</span><span>错题本</span></p>
+          </li>
+          <li class="feat">
+            <span class="feat-no">03</span>
+            <h3>主页</h3>
+            <p>账号卡片和未完成测评统计在最上面，选课、网阅联考、问卷调查、应用下载、开发工具和设置的入口都收在这一页，换账号也在这里。</p>
+            <p class="feat-tags"><span>多账号</span><span>待办统计</span><span>入口聚合</span></p>
+          </li>
+          <li class="feat">
+            <span class="feat-no">04</span>
+            <h3>学习</h3>
+            <p>在线专栏按学科分成专栏和文章，可以收藏、看消息。优客畅学列出在学与公开课程，章节里的 PDF、视频和 PPT 直接在应用内打开，习题也能在画板上作答。</p>
+            <p class="feat-tags"><span>在线专栏</span><span>优客畅学</span><span>习题</span><span>附件预览</span></p>
+          </li>
+          <li class="feat">
+            <span class="feat-no">05</span>
+            <h3>问答</h3>
+            <p>随身答的会话、回复和提问都在这里。画板编辑器对齐官方工具集：手写、直线、荧光笔、图形、文字和图片，支持录制与录音；图片搜索、收藏、未读角标和自定义分类也一并做了。</p>
+            <p class="feat-tags"><span>画板</span><span>图片搜索</span><span>收藏</span><span>未读</span><span>分类</span></p>
+          </li>
+        </ul>
+        <p class="chips">还有<span>多账号切换</span><span>主题色跟随系统取色</span><span>插件（.zytbplugin）</span><span>MCP 服务</span><span>错题笔记</span><span>网阅联考</span><span>问卷调查</span><span>Windows 托盘</span></p>
+      </section>
+
+      <section class="part" id="download" aria-labelledby="download-title">
+        <div class="part-head">
+          <h2 class="headline" id="download-title">下载</h2>
+          <p class="lead">已为当前设备选好安装包。每个文件都标了大小和 SHA-256，下载后可以自行校验。</p>
+          <p class="meta" id="dl-meta"></p>
+        </div>
+        <div class="segs tabs" id="platform-seg" role="tablist" aria-label="平台">
+          <button class="seg" type="button" role="tab" id="tab-windows" data-value="windows" aria-controls="panel">Windows</button>
+          <button class="seg" type="button" role="tab" id="tab-android" data-value="android" aria-controls="panel">Android</button>
+          <button class="seg" type="button" role="tab" id="tab-ios" data-value="ios" aria-controls="panel">iOS</button>
+          <button class="seg" type="button" role="tab" id="tab-macos" data-value="macos" aria-controls="panel">macOS</button>
+        </div>
+        <div class="panel" id="panel" role="tabpanel">
+          <div class="panel-top">
+            <p class="panel-hint" id="panel-hint"></p>
+          </div>
+          <ul class="files" id="files"></ul>
+          <noscript><p class="dl-error">安装包列表需要 JavaScript 生成，请直接前往 <a href="https://github.com/Loshop-Studio/ZhongYuToolBox_Next/releases">GitHub 发布</a> 下载。</p></noscript>
+          <p class="dl-error" id="dl-error" hidden></p>
+          <div class="extras" id="extras"></div>
+          <p class="dl-links">
+            <a href="https://github.com/Loshop-Studio/ZhongYuToolBox_Next/releases" data-releases>发布页</a>
+            <a href="https://github.com/Loshop-Studio/ZhongYuToolBox_Next">源码（GitHub）</a>
+          </p>
+        </div>
+      </section>
+
+      <section class="part" id="changelog" aria-labelledby="changelog-title">
+        <div class="part-head">
+          <h2 class="headline" id="changelog-title">更新日志</h2>
+          <p class="section-sub" id="cl-meta"></p>
+        </div>
+        <label class="search" for="cl-search">
+          <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="9" cy="9" r="5.75" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m13.25 13.25 3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <input id="cl-search" type="search" autocomplete="off" spellcheck="false" placeholder="搜索更新内容或版本">
+          <kbd aria-hidden="true">/</kbd>
+        </label>
+        <p class="cl-status" id="cl-status" aria-live="polite"></p>
+        <div class="timeline" id="timeline"></div>
+        <button class="more" id="cl-more" type="button" hidden></button>
+        <noscript><p class="cl-status">更新日志需要 JavaScript，或直接查看 <a href="https://github.com/Loshop-Studio/ZhongYuToolBox_Next/releases">GitHub 发布</a>。</p></noscript>
+      </section>
+    </div>
+  </main>
+
+  <footer class="foot">
+    <div class="foot-main">
+      <p class="foot-name">中育Toolbox</p>
+      <p class="foot-text">以 GPL-3.0 协议开源。本页随每次发布更新。非官方客户端，与学校及中育平台没有隶属关系，仅供学习交流。</p>
+    </div>
+    <nav class="foot-links segs" aria-label="相关链接">
+      <a class="seg" href="https://loshopstudio.feishu.cn/wiki/UaNiwmu6xiCPBOkhSExcYCIOn79" target="_blank" rel="noopener"><span class="seg-icon"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 6.4C10.2 5.1 7.8 4.6 5 4.9v12.2c2.8-.3 5.2.2 7 1.5 1.8-1.3 4.2-1.8 7-1.5V4.9c-2.8-.3-5.2.2-7 1.5Zm0 0v12.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>使用说明</span></a>
+      <a class="seg" href="https://github.com/Loshop-Studio/ZhongYuToolBox_Next"><span class="seg-icon"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56v-1.96c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04.74.81 1.18 1.83 1.18 3.09 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.68.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg></span><span>GitHub</span></a>
+      <a class="seg" href="https://github.com/Loshop-Studio/ZhongYuToolBox_Next/releases" data-releases><span class="seg-icon"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3.8 7.6 12 3.2l8.2 4.4v8.8L12 20.8l-8.2-4.4Zm0 0L12 12l8.2-4.4M12 12v8.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span><span>发布页</span></a>
+      <a class="seg" href="https://github.com/Loshop-Studio/ZhongYuToolBox_Next/issues"><span class="seg-icon"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="8.25" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5v5m0 3.2v.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><span>反馈问题</span></a>
+    </nav>
+  </footer>
+
+  <script src="assets/config.js"></script>
+  <script src="assets/shared.js"></script>
+  <script src="assets/app.js"></script>
+  <script src="assets/shapes.js"></script>
+  <script src="assets/scene.js"></script>
+</body>
+</html>
